@@ -1,8 +1,10 @@
-// src/Player.tsx — Full-screen Fire TV Vega OS HLS player.
-// Uses @amazon-devices/react-native-w3cmedia (VideoPlayer + KeplerVideoSurfaceView)
-// with Amazon's patched Shaka Player 4.8.5, automatic MPEG-TS sequenceMode retry,
-// direct URL fallback, and native Fire TV remote controls (Back, Play/Pause, CH +/-).
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+// src/Player.tsx — Smooth full-screen Fire TV Vega OS HLS player.
+// Key anti-flicker & quality optimizations:
+// 1. Memoized KeplerVideoSurfaceView so HUD/status updates never re-render the video plane.
+// 2. Debounced buffering indicator (1.5s) that never flashes the HUD overlay on brief waiting events.
+// 3. Deep live HLS buffer (bufferingGoal: 24s, rebufferingGoal: 2.5s, presentationDelay: 12s)
+//    + gap-jumping & high-bandwidth ABR defaults (5 Mbps, 12s switchInterval) for crisp, steady HD.
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -34,19 +36,43 @@ type Props = {
   onToggleFavorite: () => void;
 };
 
-type PlayerStatus = 'loading' | 'buffering' | 'playing' | 'paused' | 'error';
+type PlayerStatus = 'loading' | 'playing' | 'paused' | 'error';
 
 const HUD_AUTO_HIDE_MS = 5000;
+const BUFFER_DEBOUNCE_MS = 1500;
+
+const MODE_LABELS = ['HLS · Live TS', 'HLS · Standard', 'Direct URL'] as const;
 
 function formatShakaError(err: unknown): string {
   if (!err) return 'Unknown playback error';
   if (typeof err === 'string') return err;
-  const e = err as { code?: number; category?: number; message?: string; detail?: { code?: number; message?: string } };
+  const e = err as {
+    code?: number;
+    message?: string;
+    detail?: { code?: number; message?: string };
+  };
   if (e.detail?.code) return `Stream error (Shaka ${e.detail.code})`;
   if (e.code) return `Stream error (code ${e.code})`;
   if (e.message) return e.message;
   return 'Could not load stream';
 }
+
+// Memoized video surface so React UI/HUD re-renders never touch the native video surface layer.
+const VideoSurface = memo(function VideoSurface({
+  onCreated,
+  onDestroyed,
+}: {
+  onCreated: (handle: string) => void;
+  onDestroyed: (handle: string) => void;
+}) {
+  return (
+    <KeplerVideoSurfaceView
+      style={styles.video}
+      onSurfaceViewCreated={onCreated}
+      onSurfaceViewDestroyed={onDestroyed}
+    />
+  );
+});
 
 export default function Player({
   channel,
@@ -62,12 +88,22 @@ export default function Player({
   const surfaceRef = useRef<string | null>(null);
   const unmountedRef = useRef(false);
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bufferTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [status, setStatus] = useState<PlayerStatus>('loading');
+  const [isBuffering, setIsBuffering] = useState(false);
   const [errorDetail, setErrorDetail] = useState<string>('');
-  const [playbackMode, setPlaybackMode] = useState<string>('HLS');
+  const [modeIndex, setModeIndex] = useState<number>(0);
+  const [playbackMode, setPlaybackMode] = useState<string>(MODE_LABELS[0]);
   const [hudVisible, setHudVisible] = useState(true);
   const [retryCount, setRetryCount] = useState(0);
+
+  const clearBufferTimer = useCallback(() => {
+    if (bufferTimerRef.current) {
+      clearTimeout(bufferTimerRef.current);
+      bufferTimerRef.current = null;
+    }
+  }, []);
 
   const bumpHud = useCallback(() => {
     setHudVisible(true);
@@ -80,6 +116,7 @@ export default function Player({
   }, []);
 
   const teardownPlayer = useCallback(async () => {
+    clearBufferTimer();
     const shakaPlayer = shakaRef.current;
     shakaRef.current = null;
     if (shakaPlayer) {
@@ -111,12 +148,12 @@ export default function Player({
         // ignore
       }
     }
-  }, []);
+  }, [clearBufferTimer]);
 
   const tryShakaLoad = useCallback(
     async (video: VideoPlayer, url: string, sequenceMode: boolean) => {
       ensureVegaMediaPolyfills();
-      // CRITICAL for Vega DocumentPolyfill: document.createElement('video') returns global.gmedia.
+      // Required by Vega DocumentPolyfill: document.createElement('video') returns globalThis.gmedia.
       (globalThis as any).gmedia = video;
 
       const ShakaPlayerCtor = shaka?.Player || shaka?.default?.Player;
@@ -130,20 +167,32 @@ export default function Player({
       player.configure({
         streaming: {
           lowLatencyMode: false,
-          inaccurateManifestTolerance: 0,
-          rebufferingGoal: 0.5,
-          bufferingGoal: 8,
+          // Deep, steady live buffer to eliminate starve/flicker on 4s MPEG-TS HLS segments
+          bufferingGoal: 24,
+          rebufferingGoal: 2.5,
+          bufferBehind: 15,
+          inaccurateManifestTolerance: 2,
+          safeSeekOffset: 2,
+          // Smoothly bridge tiny 1-2 frame MPEG-TS timestamp gaps without stalling
+          jumpLargeGaps: true,
+          smallGapLimit: 0.5,
+          stallEnabled: true,
+          stallThreshold: 1.5,
+          stallSkip: 0.25,
           ignoreTextStreamFailures: true,
           retryParameters: {
-            maxAttempts: 3,
-            baseDelay: 500,
+            maxAttempts: 4,
+            baseDelay: 600,
+            backoffFactor: 1.5,
             timeout: 15000,
           },
         },
         manifest: {
+          defaultPresentationDelay: 12,
           retryParameters: {
-            maxAttempts: 3,
-            baseDelay: 500,
+            maxAttempts: 4,
+            baseDelay: 600,
+            backoffFactor: 1.5,
             timeout: 15000,
           },
           dash: {
@@ -157,9 +206,14 @@ export default function Player({
         },
         abr: {
           enabled: true,
+          // Start immediately at crisp HD instead of 240p and avoid frequent bitrate-switch flashes
+          defaultBandwidthEstimate: 5_000_000,
+          switchInterval: 12,
+          bandwidthUpgradeTarget: 0.75,
+          bandwidthDowngradeTarget: 0.85,
           restrictions: {
-            minWidth: 320,
-            minHeight: 180,
+            minWidth: 426,
+            minHeight: 240,
             maxWidth: 1920,
             maxHeight: 1080,
           },
@@ -169,6 +223,8 @@ export default function Player({
       player.addEventListener('error', (evt: any) => {
         if (unmountedRef.current) return;
         console.warn('[ESY TV] Shaka error event:', evt);
+        clearBufferTimer();
+        setIsBuffering(false);
         setErrorDetail(formatShakaError(evt));
         setStatus('error');
         setHudVisible(true);
@@ -176,15 +232,16 @@ export default function Player({
 
       await player.load(url);
     },
-    [],
+    [clearBufferTimer],
   );
 
   const startPlayback = useCallback(
-    async (surfaceHandle: string, modeIndex = 0) => {
+    async (surfaceHandle: string, startMode = 0) => {
       surfaceRef.current = surfaceHandle;
       if (unmountedRef.current) return;
 
       setStatus('loading');
+      setIsBuffering(false);
       setErrorDetail('');
       bumpHud();
 
@@ -206,34 +263,45 @@ export default function Player({
         video.autoplay = true;
 
         video.addEventListener?.('playing', () => {
-          if (!unmountedRef.current) setStatus('playing');
+          if (unmountedRef.current) return;
+          clearBufferTimer();
+          setIsBuffering(false);
+          setStatus('playing');
         });
         video.addEventListener?.('waiting', () => {
-          if (!unmountedRef.current) setStatus('buffering');
+          if (unmountedRef.current) return;
+          // Debounce brief waiting blips so the UI never flickers on top of the video surface
+          clearBufferTimer();
+          bufferTimerRef.current = setTimeout(() => {
+            if (!unmountedRef.current) setIsBuffering(true);
+          }, BUFFER_DEBOUNCE_MS);
         });
         video.addEventListener?.('pause', () => {
-          if (!unmountedRef.current) setStatus('paused');
+          if (unmountedRef.current) return;
+          clearBufferTimer();
+          setIsBuffering(false);
+          setStatus('paused');
         });
         video.addEventListener?.('error', () => {
-          if (!unmountedRef.current) {
-            setErrorDetail('Video decoder or network error');
-            setStatus('error');
-            setHudVisible(true);
-          }
+          if (unmountedRef.current) return;
+          clearBufferTimer();
+          setIsBuffering(false);
+          setErrorDetail('Video decoder or network error');
+          setStatus('error');
+          setHudVisible(true);
         });
 
         let loaded = false;
         let lastErr: unknown = null;
 
-        // Tier 1 (Recommended by Amazon for live MPEG-TS HLS): Shaka MSE with sequenceMode: true
-        if (modeIndex <= 0 && !loaded && !unmountedRef.current) {
+        // Tier 0: Shaka MSE with sequenceMode: true (best for live MPEG-TS .m3u8)
+        if (startMode === 0 && !loaded && !unmountedRef.current) {
           try {
-            setPlaybackMode('HLS · Live TS');
+            setPlaybackMode(MODE_LABELS[0]);
             await tryShakaLoad(video, channel.url, true);
             loaded = true;
           } catch (err1) {
             lastErr = err1;
-            console.warn('[ESY TV] Shaka sequenceMode=true failed, retrying sequenceMode=false:', err1);
             try {
               await shakaRef.current?.detach?.();
               await shakaRef.current?.destroy?.();
@@ -244,15 +312,14 @@ export default function Player({
           }
         }
 
-        // Tier 2: Shaka MSE with sequenceMode: false (fMP4 / standard HLS)
-        if (modeIndex <= 1 && !loaded && !unmountedRef.current) {
+        // Tier 1: Shaka MSE with sequenceMode: false (standard / fMP4 HLS)
+        if (startMode <= 1 && !loaded && !unmountedRef.current) {
           try {
-            setPlaybackMode('HLS · Shaka');
+            setPlaybackMode(MODE_LABELS[1]);
             await tryShakaLoad(video, channel.url, false);
             loaded = true;
           } catch (err2) {
             lastErr = err2;
-            console.warn('[ESY TV] Shaka sequenceMode=false failed, trying direct URL mode:', err2);
             try {
               await shakaRef.current?.detach?.();
               await shakaRef.current?.destroy?.();
@@ -263,10 +330,10 @@ export default function Player({
           }
         }
 
-        // Tier 3: Direct W3C Media URL playback (native GStreamer HLS / MP4)
+        // Tier 2: Direct W3C Media URL playback (native GStreamer HLS / MP4)
         if (!loaded && !unmountedRef.current) {
           try {
-            setPlaybackMode('Direct URL');
+            setPlaybackMode(MODE_LABELS[2]);
             video.src = channel.url;
             video.load();
             loaded = true;
@@ -286,13 +353,15 @@ export default function Player({
       } catch (err) {
         if (!unmountedRef.current) {
           console.error('[ESY TV] Playback failed:', err);
+          clearBufferTimer();
+          setIsBuffering(false);
           setErrorDetail(formatShakaError(err));
           setStatus('error');
           setHudVisible(true);
         }
       }
     },
-    [bumpHud, channel.url, teardownPlayer, tryShakaLoad],
+    [bumpHud, channel.url, clearBufferTimer, teardownPlayer, tryShakaLoad],
   );
 
   // Clean up on unmount
@@ -302,16 +371,17 @@ export default function Player({
     return () => {
       unmountedRef.current = true;
       if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
+      clearBufferTimer();
       teardownPlayer();
     };
-  }, [bumpHud, teardownPlayer]);
+  }, [bumpHud, clearBufferTimer, teardownPlayer]);
 
-  // Retry trigger reuses the existing surface handle
+  // Retry or Mode switch reuses the existing surface handle
   useEffect(() => {
-    if (retryCount > 0 && surfaceRef.current) {
-      startPlayback(surfaceRef.current);
+    if ((retryCount > 0 || modeIndex > 0) && surfaceRef.current) {
+      startPlayback(surfaceRef.current, modeIndex);
     }
-  }, [retryCount, startPlayback]);
+  }, [retryCount, modeIndex, startPlayback]);
 
   // Fire TV Hardware Back Button -> return to channel list cleanly
   useEffect(() => {
@@ -335,9 +405,13 @@ export default function Player({
     }
   }, [bumpHud, status]);
 
-  // Fire TV Remote Event Handler (Play/Pause, CH Up/Down, HUD wake)
+  const cycleMode = useCallback(() => {
+    bumpHud();
+    setModeIndex((m) => (m + 1) % MODE_LABELS.length);
+  }, [bumpHud]);
+
+  // Fire TV Remote Event Handler
   useTVEventHandler((evt: HWEvent) => {
-    // Only act on key-down (0) or single-action events (-1 / undefined)
     if (evt.eventKeyAction === 1) return;
 
     switch (evt.eventType) {
@@ -372,32 +446,45 @@ export default function Player({
     }
   });
 
-  const showOverlay = hudVisible || status !== 'playing';
+  const handleSurfaceCreated = useCallback(
+    (handle: string) => {
+      startPlayback(handle, 0);
+    },
+    [startPlayback],
+  );
+
+  const handleSurfaceDestroyed = useCallback((handle: string) => {
+    try {
+      videoRef.current?.clearSurfaceHandle?.(handle);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Only show the HUD when user explicitly woke it, or on initial load / pause / error (NEVER on brief buffering!)
+  const showOverlay = hudVisible || status === 'loading' || status === 'paused' || status === 'error';
 
   return (
     <View style={styles.screen}>
-      <KeplerVideoSurfaceView
-        style={styles.video}
-        onSurfaceViewCreated={(handle: string) => {
-          startPlayback(handle);
-        }}
-        onSurfaceViewDestroyed={(handle: string) => {
-          try {
-            videoRef.current?.clearSurfaceHandle?.(handle);
-          } catch {
-            // ignore
-          }
-        }}
+      <VideoSurface
+        onCreated={handleSurfaceCreated}
+        onDestroyed={handleSurfaceDestroyed}
       />
 
-      {/* Center loading / buffering / error state */}
-      {(status === 'loading' || status === 'buffering') && (
+      {/* Initial tuning indicator */}
+      {status === 'loading' && (
         <View style={styles.centerBadge} pointerEvents="none">
           <ActivityIndicator size="large" color={APP.themeColor} />
-          <Text style={styles.centerTitle}>
-            {status === 'loading' ? `Tuning ${channel.name}…` : 'Buffering…'}
-          </Text>
+          <Text style={styles.centerTitle}>Tuning {channel.name}…</Text>
           <Text style={styles.centerSub}>{playbackMode}</Text>
+        </View>
+      )}
+
+      {/* Subtle top-right buffering pill (only after 1.5s stall, never flashes full HUD) */}
+      {status === 'playing' && isBuffering && (
+        <View style={styles.bufferingPill} pointerEvents="none">
+          <ActivityIndicator size="small" color={APP.themeColor} />
+          <Text style={styles.bufferingText}>Buffering…</Text>
         </View>
       )}
 
@@ -414,10 +501,8 @@ export default function Player({
               preferredFocus
               onPress={() => setRetryCount((c) => c + 1)}
             />
-            <HudButton
-              label="Next Channel →"
-              onPress={() => onZap(1)}
-            />
+            <HudButton label={`Switch Mode (${playbackMode})`} onPress={cycleMode} />
+            <HudButton label="Next Channel →" onPress={() => onZap(1)} />
             <HudButton label="← Channels" onPress={onBack} />
           </TVFocusGuideView>
         </View>
@@ -466,8 +551,8 @@ export default function Player({
               }}
             />
             <HudButton
-              label="↻ Reload"
-              onPress={() => setRetryCount((c) => c + 1)}
+              label={`Mode: ${playbackMode}`}
+              onPress={cycleMode}
             />
           </TVFocusGuideView>
           <Text style={styles.remoteHint}>
@@ -549,11 +634,30 @@ const styles = StyleSheet.create({
     color: APP.textMuted,
     fontSize: 18,
   },
+  bufferingPill: {
+    position: 'absolute',
+    top: 36,
+    right: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(13, 15, 20, 0.82)',
+    borderWidth: 1,
+    borderColor: APP.borderSubtle,
+    borderRadius: 999,
+    paddingVertical: 8,
+    paddingHorizontal: 18,
+  },
+  bufferingText: {
+    color: APP.text,
+    fontSize: 16,
+    fontWeight: '600',
+  },
   errorCard: {
     position: 'absolute',
-    top: '30%',
+    top: '28%',
     alignSelf: 'center',
-    maxWidth: 820,
+    maxWidth: 900,
     backgroundColor: 'rgba(18, 22, 32, 0.96)',
     borderWidth: 2,
     borderColor: APP.borderSubtle,
@@ -576,7 +680,9 @@ const styles = StyleSheet.create({
   },
   errorActions: {
     flexDirection: 'row',
-    gap: 16,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 14,
     marginTop: 8,
   },
   topBar: {
