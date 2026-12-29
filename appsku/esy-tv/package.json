@@ -1,0 +1,32 @@
+{
+  "name": "esy-tv",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ESY TV — a Fire TV app for Vega OS, created with Vega OS App Creator.",
+  "scripts": {
+    "build:app": "npx react-native build-vega --build-type Release --build-version 1.0.0 --build-number 1",
+    "build:debug": "npx react-native build-vega --build-type Debug --build-version 1.0.0 --build-number 1",
+    "start": "npx react-native start"
+  },
+  "dependencies": {
+    "@amazon-devices/react-native-kepler": "latest",
+    "react": "latest",
+    "react-native": "latest",
+    "@amazon-devices/react-native-w3cmedia": "latest",
+    "@amazon-devices/react-native-async-storage__async-storage": "latest",
+    "@react-native-async-storage/async-storage": "npm:@amazon-devices/react-native-async-storage__async-storage@latest"
+  },
+  "devDependencies": {
+    "@babel/core": "latest",
+    "@babel/preset-env": "latest",
+    "@babel/runtime": "latest",
+    "@react-native/babel-preset": "latest",
+    "@react-native/metro-config": "latest",
+    "@react-native/typescript-config": "latest",
+    "@types/react": "latest",
+    "typescript": "latest"
+  },
+  "kepler": {
+    "projectType": "application"
+  }
+}

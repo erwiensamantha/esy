@@ -1,0 +1,49 @@
+# manifest.toml — Vega application package manifest
+# Based on Amazon's Vega manifest docs (checked 29 Dec 2026):
+# https://developer.amazon.com/docs/vega/0.21/app-manifest.html
+schema-version = 1
+
+[package]
+title = "ESY TV"
+id = "com.esy.tv"
+version = "1.0.0"
+icon = "@image/vega-icon.png"
+
+# Vega OS / SDK 2.0 (generally available): declare the OS range you support.
+[os.version]
+min = "2.0"
+target = "2.0"
+
+[components]
+[[components.interactive]]
+id = "com.esy.tv.main"
+runtime-module = "/com.amazon.kepler.keplerscript.runtime.loader_2@IKeplerScript_2_0"
+launch-type = "singleton"
+categories = ["com.amazon.category.main"]
+
+# Live TV: media playback services + internet access (Amazon Media Player Setup docs)
+[wants]
+[[wants.service]]
+id = "com.amazon.media.server"
+[[wants.service]]
+id = "com.amazon.mediametrics.service"
+[[wants.service]]
+id = "com.amazon.media.playersession.service"
+[[wants.service]]
+id = "com.amazon.audio.stream"
+[[wants.service]]
+id = "com.amazon.audio.control"
+[[wants.service]]
+id = "com.amazon.audio.system"
+[[wants.service]]
+id = "com.amazon.network.service"
+[[wants.privilege]]
+id = "com.amazon.devconf.privilege.accessibility"
+
+[needs]
+[[needs.privilege]]
+id = "com.amazon.privilege.network.internet"
+
+[processes]
+[[processes.group]]
+component-ids = ["com.esy.tv.main"]
