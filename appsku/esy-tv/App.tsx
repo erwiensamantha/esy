@@ -1,187 +1,981 @@
-// App.tsx — ESY TV: Indonesian live TV for Fire TV (Vega OS).
-// Home (category rail + channel grid) -> Player; Favorites, Recently
-// Watched and Settings (playlist source, refresh, about) included.
+// App.tsx — ESY TV v1.1.0: Modern Fire TV Vega OS Live TV experience.
+// Left TV navigation rail (auto-switches on focus/select) + 3-column channel grid +
+// full-screen HLS player + Settings, designed for the default Fire TV remote.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import {
+  BackHandler,
+  TVFocusGuideView,
+} from '@amazon-devices/react-native-kepler';
 import { APP, DEFAULT_PLAYLIST_URL, SOURCE_PAGE_URL } from './src/config';
 import { fetchPlaylist, type Channel } from './src/m3u';
 import Player from './src/Player';
 import {
-  loadCachedChannels, loadFavorites, loadPlaylistUrl, loadRecents,
-  saveCachedChannels, saveFavorites, savePlaylistUrl, saveRecents,
+  loadCachedChannels,
+  loadFavorites,
+  loadPlaylistUrl,
+  loadRecents,
+  saveCachedChannels,
+  saveFavorites,
+  savePlaylistUrl,
+  saveRecents,
 } from './src/storage';
 
-const RAIL = ['All', 'General', 'Culture', 'Lifestyle', 'News', 'Entertainment', 'Favorites', 'Recent', 'Settings'];
+type SidebarItem = {
+  id: string;
+  label: string;
+  icon: string;
+  count?: number;
+};
+
+const CATEGORY_ICONS: Record<string, string> = {
+  all: '📺',
+  favorites: '★',
+  recent: '⏱',
+  settings: '⚙',
+  general: '🌐',
+  news: '📰',
+  culture: '🎭',
+  lifestyle: '✨',
+  entertainment: '🎬',
+  sports: '⚽',
+  music: '🎵',
+  movies: '🎞',
+  kids: '🧸',
+};
+
+function iconForCategory(name: string): string {
+  return CATEGORY_ICONS[name.toLowerCase()] || '📡';
+}
 
 export default function App() {
   const [channels, setChannels] = useState<Channel[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [rail, setRail] = useState('All');
+  const [activeTab, setActiveTab] = useState<string>('All');
   const [favorites, setFavorites] = useState<string[]>([]);
   const [recents, setRecents] = useState<string[]>([]);
   const [playing, setPlaying] = useState<Channel | null>(null);
+  const [focusedChannel, setFocusedChannel] = useState<Channel | null>(null);
   const [playlistUrl, setPlaylistUrl] = useState(DEFAULT_PLAYLIST_URL);
   const [draftUrl, setDraftUrl] = useState(DEFAULT_PLAYLIST_URL);
+  const [settingsMsg, setSettingsMsg] = useState<{
+    text: string;
+    ok: boolean;
+  } | null>(null);
 
-  const refresh = useCallback(async (url: string) => {
-    setState((s) => (channels.length ? s : 'loading'));
-    try {
-      const { channels: fresh } = await fetchPlaylist(url);
-      setChannels(fresh); setState('ready');
-      saveCachedChannels(fresh); // last good list, for offline starts
-    } catch {
-      setState(channels.length ? 'ready' : 'error'); // keep cached list if we have one
-    }
-  }, [channels.length]);
+  const refresh = useCallback(
+    async (url: string, announce = false) => {
+      const trimmed = url.trim();
+      if (!trimmed) {
+        setSettingsMsg({ text: 'Please enter a valid M3U playlist URL.', ok: false });
+        return;
+      }
+      setState((prev) => (channels.length ? prev : 'loading'));
+      if (announce) {
+        setSettingsMsg({ text: 'Refreshing playlist…', ok: true });
+      }
+      try {
+        const { channels: fresh } = await fetchPlaylist(trimmed);
+        setChannels(fresh);
+        setState('ready');
+        saveCachedChannels(fresh);
+        if (announce) {
+          setSettingsMsg({
+            text: `Loaded ${fresh.length} channels successfully.`,
+            ok: true,
+          });
+        }
+      } catch (err) {
+        setState(channels.length ? 'ready' : 'error');
+        if (announce) {
+          const msg = err instanceof Error ? err.message : 'Failed to fetch playlist.';
+          setSettingsMsg({ text: msg, ok: false });
+        }
+      }
+    },
+    [channels.length],
+  );
 
   useEffect(() => {
     (async () => {
       const [fav, rec, savedUrl, cached] = await Promise.all([
-        loadFavorites(), loadRecents(), loadPlaylistUrl(), loadCachedChannels(),
+        loadFavorites(),
+        loadRecents(),
+        loadPlaylistUrl(),
+        loadCachedChannels(),
       ]);
-      setFavorites(fav); setRecents(rec);
-      if (cached.length) { setChannels(cached); setState('ready'); }
+      setFavorites(fav);
+      setRecents(rec);
+      if (cached.length) {
+        setChannels(cached);
+        setState('ready');
+      }
       const url = savedUrl || DEFAULT_PLAYLIST_URL;
-      setPlaylistUrl(url); setDraftUrl(url);
+      setPlaylistUrl(url);
+      setDraftUrl(url);
       refresh(url);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const visible = useMemo(() => {
-    if (rail === 'All') return channels;
-    if (rail === 'Favorites') return channels.filter((ch) => favorites.includes(ch.id));
-    if (rail === 'Recent') return recents.map((id) => channels.find((ch) => ch.id === id)).filter(Boolean) as Channel[];
-    return channels.filter((ch) => ch.group.toLowerCase() === rail.toLowerCase());
-  }, [channels, rail, favorites, recents]);
+  // Build sidebar items dynamically from loaded M3U groups + core tabs
+  const sidebarItems = useMemo<SidebarItem[]>(() => {
+    const groupCounts = new Map<string, number>();
+    for (const ch of channels) {
+      const g = ch.group || 'General';
+      groupCounts.set(g, (groupCounts.get(g) || 0) + 1);
+    }
+    const dynamicGroups = Array.from(groupCounts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([group, count]) => ({
+        id: group,
+        label: group,
+        icon: iconForCategory(group),
+        count,
+      }));
 
-  const toggleFavorite = (id: string) => {
-    const next = favorites.includes(id) ? favorites.filter((f) => f !== id) : [...favorites, id];
-    setFavorites(next); saveFavorites(next);
-  };
-  const play = (ch: Channel) => {
-    setPlaying(ch);
-    const next = [ch.id, ...recents.filter((r) => r !== ch.id)];
-    setRecents(next); saveRecents(next);
-  };
-  const zap = (dir: 1 | -1) => {
-    if (!playing || !visible.length) return;
-    const i = visible.findIndex((ch) => ch.id === playing.id);
-    play(visible[(i + dir + visible.length) % visible.length]);
-  };
+    return [
+      { id: 'All', label: 'All Channels', icon: '📺', count: channels.length },
+      { id: 'Favorites', label: 'Favorites', icon: '★', count: favorites.length },
+      { id: 'Recent', label: 'Recent', icon: '⏱', count: recents.length },
+      ...dynamicGroups,
+      { id: 'Settings', label: 'Settings', icon: '⚙' },
+    ];
+  }, [channels, favorites.length, recents.length]);
+
+  const visible = useMemo(() => {
+    if (activeTab === 'All') return channels;
+    if (activeTab === 'Favorites') {
+      return channels.filter((ch) => favorites.includes(ch.id));
+    }
+    if (activeTab === 'Recent') {
+      return recents
+        .map((id) => channels.find((ch) => ch.id === id))
+        .filter(Boolean) as Channel[];
+    }
+    if (activeTab === 'Settings') return [];
+    return channels.filter(
+      (ch) => (ch.group || 'General').toLowerCase() === activeTab.toLowerCase(),
+    );
+  }, [channels, activeTab, favorites, recents]);
+
+  // Pressing Back on Settings or a filtered tab returns to All Channels instead of closing the app
+  useEffect(() => {
+    if (playing) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (activeTab !== 'All') {
+        setActiveTab('All');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [activeTab, playing]);
+
+  const toggleFavorite = useCallback(
+    (id: string) => {
+      const next = favorites.includes(id)
+        ? favorites.filter((f) => f !== id)
+        : [...favorites, id];
+      setFavorites(next);
+      saveFavorites(next);
+    },
+    [favorites],
+  );
+
+  const play = useCallback(
+    (ch: Channel) => {
+      setPlaying(ch);
+      const next = [ch.id, ...recents.filter((r) => r !== ch.id)];
+      setRecents(next);
+      saveRecents(next);
+    },
+    [recents],
+  );
+
+  const zapList = visible.length > 0 ? visible : channels;
+
+  const zap = useCallback(
+    (dir: 1 | -1) => {
+      if (!playing || !zapList.length) return;
+      const i = zapList.findIndex(
+        (ch) => ch.id === playing.id && ch.url === playing.url,
+      );
+      const safeIdx = i >= 0 ? i : 0;
+      const nextChannel = zapList[(safeIdx + dir + zapList.length) % zapList.length];
+      play(nextChannel);
+    },
+    [playing, zapList, play],
+  );
 
   if (playing) {
+    const idx = Math.max(
+      0,
+      zapList.findIndex((ch) => ch.id === playing.id && ch.url === playing.url),
+    );
     return (
-      <Player key={playing.id + playing.url} channel={playing} isFavorite={favorites.includes(playing.id)}
-        onBack={() => setPlaying(null)} onZap={zap}
-        onToggleFavorite={() => toggleFavorite(playing.id)} />
+      <Player
+        key={playing.id + '|' + playing.url}
+        channel={playing}
+        channelIndex={idx}
+        totalChannels={Math.max(1, zapList.length)}
+        isFavorite={favorites.includes(playing.id)}
+        onBack={() => setPlaying(null)}
+        onZap={zap}
+        onToggleFavorite={() => toggleFavorite(playing.id)}
+      />
     );
   }
 
-  return (
-    <View style={styles.screen}>
-      <Text style={styles.logo}>{APP.name}</Text>
-      <Text style={styles.tagline}>{APP.tagline}</Text>
-      <ScrollView horizontal contentContainerStyle={styles.rail}>
-        {RAIL.map((r) => (
-          <Pressable key={r} onPress={() => setRail(r)}
-            style={[styles.chip, rail === r && { borderColor: APP.themeColor }]}>
-            <Text style={styles.chipText}>{r}</Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+  const previewChannel = focusedChannel || visible[0] || null;
 
-      {rail === 'Settings' ? (
-        <View style={styles.panel}>
-          <Text style={styles.panelTitle}>Playlist source</Text>
-          <TextInput value={draftUrl} onChangeText={setDraftUrl} autoCapitalize="none"
-            style={styles.input} placeholder="https://…/playlist.m3u" placeholderTextColor="#8a7a5c" />
-          <View style={styles.row}>
-            <Pressable style={styles.action} onPress={() => { setPlaylistUrl(draftUrl); savePlaylistUrl(draftUrl); refresh(draftUrl); }}>
-              <Text style={styles.chipText}>Save & refresh channels</Text>
-            </Pressable>
-            <Pressable style={styles.action} onPress={() => refresh(playlistUrl)}>
-              <Text style={styles.chipText}>Refresh channels</Text>
-            </Pressable>
-          </View>
-          <Text style={styles.dim}>
-            About: channels come from the free Nexonic IPTV Indonesia playlist ({SOURCE_PAGE_URL}),
-            which links to broadcasters' own free streams. Some channels may be region-limited
-            by the broadcaster; {APP.name} does not bypass region limits or DRM.
+  return (
+    <View style={styles.root}>
+      {/* LEFT NAVIGATION SIDEBAR */}
+      <TVFocusGuideView autoFocus style={styles.sidebar}>
+        <View style={styles.brandBox}>
+          <Text style={styles.brandLogo}>{APP.name}</Text>
+          <Text style={styles.brandTag}>{APP.tagline}</Text>
+        </View>
+
+        <ScrollView
+          style={styles.sidebarScroll}
+          contentContainerStyle={styles.sidebarList}
+          showsVerticalScrollIndicator={false}>
+          {sidebarItems.map((item) => (
+            <SidebarTab
+              key={item.id}
+              item={item}
+              active={activeTab === item.id}
+              preferredFocus={item.id === 'All' && channels.length === 0}
+              onSelect={() => {
+                setActiveTab(item.id);
+                setFocusedChannel(null);
+              }}
+            />
+          ))}
+        </ScrollView>
+
+        <View style={styles.sidebarFooter}>
+          <Text style={styles.sidebarFooterText}>
+            {channels.length} Live Channels
           </Text>
         </View>
-      ) : state === 'loading' ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={APP.themeColor} />
-          <Text style={styles.dim}>Loading channels…</Text>
+      </TVFocusGuideView>
+
+      {/* RIGHT MAIN CONTENT AREA */}
+      <View style={styles.main}>
+        {/* Top Hero / Context Bar */}
+        <View style={styles.header}>
+          <View style={styles.headerLeft}>
+            <Text style={styles.headerTitle}>
+              {activeTab === 'All' ? 'All Channels' : activeTab}
+            </Text>
+            <Text style={styles.headerSub} numberOfLines={1}>
+              {activeTab === 'Settings'
+                ? 'Manage playlist source and app preferences'
+                : previewChannel
+                  ? `Selected: ${previewChannel.name} (${previewChannel.group}${
+                      previewChannel.language ? ` · ${previewChannel.language}` : ''
+                    })`
+                  : `${visible.length} channels available`}
+            </Text>
+          </View>
+          {activeTab !== 'Settings' && visible.length > 0 && (
+            <View style={styles.liveCountBadge}>
+              <View style={styles.liveDot} />
+              <Text style={styles.liveCountText}>{visible.length} LIVE</Text>
+            </View>
+          )}
         </View>
-      ) : state === 'error' ? (
-        <View style={styles.center}>
-          <Text style={styles.panelTitle}>Could not load the channel list</Text>
-          <Text style={styles.dim}>Check the Fire TV internet connection, then try again.</Text>
-          <Pressable style={styles.action} onPress={() => refresh(playlistUrl)}>
-            <Text style={styles.chipText}>Retry</Text>
-          </Pressable>
+
+        {/* Body */}
+        {activeTab === 'Settings' ? (
+          <TVFocusGuideView autoFocus style={styles.settingsPanel}>
+            <Text style={styles.sectionLabel}>M3U Playlist URL</Text>
+            <FocusableInput
+              value={draftUrl}
+              onChangeText={setDraftUrl}
+              placeholder="https://example.com/playlist.m3u"
+            />
+
+            <View style={styles.actionRow}>
+              <ActionButton
+                label="Save & Reload"
+                accent
+                preferredFocus
+                onPress={() => {
+                  const next = draftUrl.trim();
+                  setPlaylistUrl(next);
+                  savePlaylistUrl(next);
+                  refresh(next, true);
+                }}
+              />
+              <ActionButton
+                label="↻ Refresh Now"
+                onPress={() => refresh(playlistUrl, true)}
+              />
+              <ActionButton
+                label="Reset Default"
+                onPress={() => {
+                  setDraftUrl(DEFAULT_PLAYLIST_URL);
+                  setPlaylistUrl(DEFAULT_PLAYLIST_URL);
+                  savePlaylistUrl(DEFAULT_PLAYLIST_URL);
+                  refresh(DEFAULT_PLAYLIST_URL, true);
+                }}
+              />
+            </View>
+
+            {settingsMsg && (
+              <View
+                style={[
+                  styles.statusBanner,
+                  {
+                    borderColor: settingsMsg.ok
+                      ? APP.successGreen
+                      : APP.liveRed,
+                  },
+                ]}>
+                <Text style={styles.statusBannerText}>{settingsMsg.text}</Text>
+              </View>
+            )}
+
+            <View style={styles.aboutCard}>
+              <Text style={styles.aboutTitle}>About {APP.name} v1.1.0</Text>
+              <Text style={styles.aboutText}>
+                Default playlist: Nexonic IPTV Indonesia ({SOURCE_PAGE_URL}),
+                linking to broadcasters&apos; free public streams. Some channels
+                may be geo-restricted by their broadcaster.
+              </Text>
+              <Text style={styles.aboutText}>
+                Remote shortcuts: Left = Categories · Right/OK = Watch · Back =
+                Return · Play/Pause = Toggle · CH+/− = Zap channels.
+              </Text>
+            </View>
+          </TVFocusGuideView>
+        ) : state === 'loading' ? (
+          <View style={styles.centerState}>
+            <ActivityIndicator size="large" color={APP.themeColor} />
+            <Text style={styles.centerTitle}>Loading channels…</Text>
+          </View>
+        ) : state === 'error' ? (
+          <TVFocusGuideView autoFocus style={styles.centerState}>
+            <Text style={styles.centerTitle}>Could not load channel list</Text>
+            <Text style={styles.centerSub}>
+              Check your Fire TV internet connection or playlist URL in Settings.
+            </Text>
+            <ActionButton
+              label="↻ Retry"
+              accent
+              preferredFocus
+              onPress={() => refresh(playlistUrl)}
+            />
+          </TVFocusGuideView>
+        ) : visible.length === 0 ? (
+          <View style={styles.centerState}>
+            <Text style={styles.centerTitle}>No channels here yet</Text>
+            <Text style={styles.centerSub}>
+              {activeTab === 'Favorites'
+                ? 'Press ☆ Favorite while watching a channel to pin it here.'
+                : activeTab === 'Recent'
+                  ? 'Channels you watch will appear here automatically.'
+                  : 'No channels found in this category.'}
+            </Text>
+          </View>
+        ) : (
+          <TVFocusGuideView autoFocus style={styles.gridWrap}>
+            <ScrollView
+              contentContainerStyle={styles.grid}
+              showsVerticalScrollIndicator={false}>
+              {visible.map((ch, idx) => (
+                <ChannelCard
+                  key={ch.id + '|' + ch.url}
+                  channel={ch}
+                  favorite={favorites.includes(ch.id)}
+                  preferredFocus={activeTab === 'All' && idx === 0}
+                  onFocusCard={() => setFocusedChannel(ch)}
+                  onPress={() => play(ch)}
+                />
+              ))}
+            </ScrollView>
+          </TVFocusGuideView>
+        )}
+
+        {/* Bottom Remote Guide */}
+        <View style={styles.footerBar}>
+          <Text style={styles.footerText}>
+            ◀ Sidebar · ▲▼◀▶ Navigate · OK Watch · Back Return
+          </Text>
         </View>
-      ) : visible.length === 0 ? (
-        <View style={styles.center}>
-          <Text style={styles.panelTitle}>Nothing here yet</Text>
-          <Text style={styles.dim}>{rail === 'Favorites' ? 'Press ☆ Favorite while watching to add channels.' : 'No channels in this category right now.'}</Text>
-        </View>
-      ) : (
-        <>
-          <Text style={styles.liveNow}>● Live now — {visible[0].name}</Text>
-          <ScrollView contentContainerStyle={styles.grid}>
-            {visible.map((ch) => (
-              <ChannelCard key={ch.id + ch.url} channel={ch}
-                favorite={favorites.includes(ch.id)} onPress={() => play(ch)} />
-            ))}
-          </ScrollView>
-        </>
-      )}
-      <Text style={styles.footer}>{channels.length} channels · OK to watch · Back to return</Text>
+      </View>
     </View>
   );
 }
 
-function ChannelCard({ channel, favorite, onPress }: { channel: Channel; favorite: boolean; onPress: () => void }) {
+function SidebarTab({
+  item,
+  active,
+  preferredFocus,
+  onSelect,
+}: {
+  item: SidebarItem;
+  active: boolean;
+  preferredFocus?: boolean;
+  onSelect: () => void;
+}) {
+  const [focused, setFocused] = useState(false);
+
+  return (
+    <Pressable
+      onPress={onSelect}
+      onFocus={() => {
+        setFocused(true);
+        onSelect();
+      }}
+      onBlur={() => setFocused(false)}
+      hasTVPreferredFocus={preferredFocus}
+      style={[
+        styles.tabItem,
+        active && styles.tabItemActive,
+        focused && styles.tabItemFocused,
+      ]}>
+      <View
+        style={[
+          styles.tabIndicator,
+          (active || focused) && styles.tabIndicatorActive,
+        ]}
+      />
+      <Text style={styles.tabIcon}>{item.icon}</Text>
+      <Text
+        style={[
+          styles.tabLabel,
+          active && styles.tabLabelActive,
+          focused && styles.tabLabelFocused,
+        ]}
+        numberOfLines={1}>
+        {item.label}
+      </Text>
+      {typeof item.count === 'number' && (
+        <View
+          style={[
+            styles.tabCountPill,
+            focused && styles.tabCountPillFocused,
+          ]}>
+          <Text
+            style={[
+              styles.tabCountText,
+              focused && styles.tabCountTextFocused,
+            ]}>
+            {item.count}
+          </Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+function ChannelCard({
+  channel,
+  favorite,
+  preferredFocus,
+  onFocusCard,
+  onPress,
+}: {
+  channel: Channel;
+  favorite: boolean;
+  preferredFocus?: boolean;
+  onFocusCard: () => void;
+  onPress: () => void;
+}) {
   const [focused, setFocused] = useState(false);
   const [logoOk, setLogoOk] = useState(true);
-  const initials = channel.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+  const initials = channel.name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase();
+
   return (
-    <Pressable onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-      style={[styles.card, focused && { borderColor: APP.themeColor, transform: [{ scale: 1.05 }] }]}>
-      {channel.logo && logoOk ? (
-        <Image source={{ uri: channel.logo }} style={styles.logoImg} resizeMode="contain" onError={() => setLogoOk(false)} />
-      ) : (
-        <View style={styles.logoFallback}><Text style={styles.initials}>{initials}</Text></View>
-      )}
-      <Text style={styles.cardTitle} numberOfLines={1}>{favorite ? '★ ' : ''}{channel.name}</Text>
-      <Text style={styles.dim} numberOfLines={1}>{channel.group}{channel.language ? ' · ' + channel.language : ''}</Text>
+    <Pressable
+      onPress={onPress}
+      onFocus={() => {
+        setFocused(true);
+        onFocusCard();
+      }}
+      onBlur={() => setFocused(false)}
+      hasTVPreferredFocus={preferredFocus}
+      style={[styles.card, focused && styles.cardFocused]}>
+      <View style={styles.cardTopRow}>
+        <View style={styles.cardLiveTag}>
+          <View style={styles.cardLiveDot} />
+          <Text style={styles.cardLiveText}>LIVE</Text>
+        </View>
+        {favorite && <Text style={styles.cardFavStar}>★</Text>}
+      </View>
+
+      <View style={styles.logoWrap}>
+        {channel.logo && logoOk ? (
+          <Image
+            source={{ uri: channel.logo }}
+            style={styles.logoImg}
+            resizeMode="contain"
+            onError={() => setLogoOk(false)}
+          />
+        ) : (
+          <View style={styles.logoFallback}>
+            <Text style={styles.initials}>{initials || 'TV'}</Text>
+          </View>
+        )}
+      </View>
+
+      <Text
+        style={[styles.cardTitle, focused && styles.cardTitleFocused]}
+        numberOfLines={1}>
+        {channel.name}
+      </Text>
+      <Text style={styles.cardMeta} numberOfLines={1}>
+        {channel.group}
+        {channel.language ? ` · ${channel.language}` : ''}
+      </Text>
+    </Pressable>
+  );
+}
+
+function FocusableInput({
+  value,
+  onChangeText,
+  placeholder,
+}: {
+  value: string;
+  onChangeText: (t: string) => void;
+  placeholder: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <TextInput
+      value={value}
+      onChangeText={onChangeText}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      autoCapitalize="none"
+      autoCorrect={false}
+      placeholder={placeholder}
+      placeholderTextColor={APP.textMuted}
+      style={[styles.input, focused && styles.inputFocused]}
+    />
+  );
+}
+
+function ActionButton({
+  label,
+  onPress,
+  accent,
+  preferredFocus,
+}: {
+  label: string;
+  onPress: () => void;
+  accent?: boolean;
+  preferredFocus?: boolean;
+}) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable
+      onPress={onPress}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      hasTVPreferredFocus={preferredFocus}
+      style={[
+        styles.actionBtn,
+        accent && styles.actionBtnAccent,
+        focused && styles.actionBtnFocused,
+      ]}>
+      <Text
+        style={[
+          styles.actionBtnText,
+          accent && !focused && styles.actionBtnTextAccent,
+          focused && styles.actionBtnTextFocused,
+        ]}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: APP.background, padding: 48 },
-  logo: { color: APP.themeColor, fontSize: 52, fontWeight: '800', letterSpacing: 1 },
-  tagline: { color: '#cfc0a0', fontSize: 22, marginTop: 4 },
-  rail: { gap: 12, paddingVertical: 22 },
-  chip: { borderWidth: 3, borderColor: 'transparent', borderRadius: 999, backgroundColor: '#2a2010', paddingVertical: 10, paddingHorizontal: 22 },
-  chipText: { color: APP.text, fontSize: 20, fontWeight: '600' },
-  liveNow: { color: APP.themeColor, fontSize: 24, fontWeight: '700', marginBottom: 14 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 20, paddingBottom: 24 },
-  card: { width: '23%', minHeight: 170, borderRadius: 18, borderWidth: 3, borderColor: 'transparent', backgroundColor: '#241b0e', padding: 18 },
-  logoImg: { width: '100%', height: 64, marginBottom: 10 },
-  logoFallback: { height: 64, marginBottom: 10, borderRadius: 12, backgroundColor: '#3a2c14', alignItems: 'center', justifyContent: 'center' },
-  initials: { color: APP.themeColor, fontSize: 28, fontWeight: '800' },
-  cardTitle: { color: APP.text, fontSize: 24, fontWeight: '700' },
-  dim: { color: '#cfc0a0', fontSize: 18, marginTop: 6 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14 },
-  panel: { flex: 1, gap: 16, maxWidth: 900 },
-  panelTitle: { color: APP.text, fontSize: 30, fontWeight: '700' },
-  input: { color: APP.text, fontSize: 20, borderWidth: 2, borderColor: '#4a3a1c', borderRadius: 12, padding: 14 },
-  row: { flexDirection: 'row', gap: 14 },
-  action: { borderWidth: 3, borderColor: APP.themeColor, borderRadius: 14, backgroundColor: '#2a2010', paddingVertical: 12, paddingHorizontal: 20 },
-  footer: { color: '#8a7a5c', fontSize: 17, marginTop: 12 },
+  root: {
+    flex: 1,
+    flexDirection: 'row',
+    backgroundColor: APP.background,
+  },
+  // LEFT SIDEBAR
+  sidebar: {
+    width: 340,
+    backgroundColor: APP.sidebarBg,
+    borderRightWidth: 1,
+    borderRightColor: APP.borderSubtle,
+    paddingTop: 36,
+    paddingBottom: 24,
+    paddingHorizontal: 20,
+  },
+  brandBox: {
+    paddingHorizontal: 14,
+    marginBottom: 24,
+  },
+  brandLogo: {
+    color: APP.themeColor,
+    fontSize: 38,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
+  brandTag: {
+    color: APP.textMuted,
+    fontSize: 16,
+    marginTop: 2,
+  },
+  sidebarScroll: {
+    flex: 1,
+  },
+  sidebarList: {
+    gap: 8,
+    paddingBottom: 16,
+  },
+  tabItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 14,
+    borderWidth: 3,
+    borderColor: 'transparent',
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    backgroundColor: 'transparent',
+    gap: 12,
+  },
+  tabItemActive: {
+    backgroundColor: 'rgba(245, 183, 49, 0.12)',
+  },
+  tabItemFocused: {
+    backgroundColor: APP.themeColor,
+    borderColor: '#FFFFFF',
+    transform: [{ scale: 1.03 }],
+  },
+  tabIndicator: {
+    width: 4,
+    height: 22,
+    borderRadius: 2,
+    backgroundColor: 'transparent',
+  },
+  tabIndicatorActive: {
+    backgroundColor: APP.themeColor,
+  },
+  tabIcon: {
+    fontSize: 20,
+    color: APP.text,
+  },
+  tabLabel: {
+    flex: 1,
+    color: APP.textMuted,
+    fontSize: 20,
+    fontWeight: '600',
+  },
+  tabLabelActive: {
+    color: APP.text,
+    fontWeight: '700',
+  },
+  tabLabelFocused: {
+    color: '#0D0F14',
+    fontWeight: '800',
+  },
+  tabCountPill: {
+    backgroundColor: APP.surface,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  tabCountPillFocused: {
+    backgroundColor: 'rgba(13, 15, 20, 0.22)',
+  },
+  tabCountText: {
+    color: APP.textMuted,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  tabCountTextFocused: {
+    color: '#0D0F14',
+  },
+  sidebarFooter: {
+    paddingTop: 14,
+    paddingHorizontal: 14,
+    borderTopWidth: 1,
+    borderTopColor: APP.borderSubtle,
+  },
+  sidebarFooterText: {
+    color: APP.textMuted,
+    fontSize: 15,
+  },
+  // RIGHT MAIN CONTENT
+  main: {
+    flex: 1,
+    paddingTop: 34,
+    paddingHorizontal: 40,
+    paddingBottom: 20,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 22,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: APP.borderSubtle,
+  },
+  headerLeft: {
+    flex: 1,
+    paddingRight: 20,
+  },
+  headerTitle: {
+    color: APP.text,
+    fontSize: 34,
+    fontWeight: '800',
+  },
+  headerSub: {
+    color: APP.textMuted,
+    fontSize: 18,
+    marginTop: 4,
+  },
+  liveCountBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    borderWidth: 1,
+    borderColor: APP.liveRed,
+    borderRadius: 999,
+    paddingVertical: 6,
+    paddingHorizontal: 16,
+    gap: 8,
+  },
+  liveDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: APP.liveRed,
+  },
+  liveCountText: {
+    color: '#FCA5A5',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  gridWrap: {
+    flex: 1,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 20,
+    paddingTop: 6,
+    paddingBottom: 32,
+  },
+  card: {
+    width: '31.5%',
+    minHeight: 196,
+    borderRadius: 18,
+    borderWidth: 3,
+    borderColor: APP.borderSubtle,
+    backgroundColor: APP.surface,
+    padding: 18,
+    justifyContent: 'space-between',
+  },
+  cardFocused: {
+    borderColor: APP.themeColor,
+    backgroundColor: APP.surfaceFocused,
+    transform: [{ scale: 1.04 }],
+  },
+  cardTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  cardLiveTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  cardLiveDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: APP.liveRed,
+  },
+  cardLiveText: {
+    color: APP.textMuted,
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
+  cardFavStar: {
+    color: APP.themeColor,
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  logoWrap: {
+    height: 70,
+    marginBottom: 12,
+    justifyContent: 'center',
+  },
+  logoImg: {
+    width: '100%',
+    height: 66,
+  },
+  logoFallback: {
+    height: 66,
+    borderRadius: 12,
+    backgroundColor: '#1E2638',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  initials: {
+    color: APP.themeColor,
+    fontSize: 26,
+    fontWeight: '800',
+  },
+  cardTitle: {
+    color: APP.text,
+    fontSize: 22,
+    fontWeight: '700',
+  },
+  cardTitleFocused: {
+    color: APP.themeColor,
+  },
+  cardMeta: {
+    color: APP.textMuted,
+    fontSize: 16,
+    marginTop: 4,
+  },
+  // SETTINGS
+  settingsPanel: {
+    flex: 1,
+    maxWidth: 960,
+    gap: 18,
+  },
+  sectionLabel: {
+    color: APP.text,
+    fontSize: 22,
+    fontWeight: '700',
+  },
+  input: {
+    color: APP.text,
+    backgroundColor: APP.surface,
+    fontSize: 20,
+    borderWidth: 3,
+    borderColor: APP.borderSubtle,
+    borderRadius: 14,
+    paddingVertical: 16,
+    paddingHorizontal: 18,
+  },
+  inputFocused: {
+    borderColor: APP.themeColor,
+    backgroundColor: APP.surfaceFocused,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 14,
+  },
+  actionBtn: {
+    borderWidth: 3,
+    borderColor: APP.borderSubtle,
+    borderRadius: 14,
+    backgroundColor: APP.surface,
+    paddingVertical: 14,
+    paddingHorizontal: 26,
+  },
+  actionBtnAccent: {
+    borderColor: APP.themeColor,
+    backgroundColor: 'rgba(245, 183, 49, 0.14)',
+  },
+  actionBtnFocused: {
+    borderColor: '#FFFFFF',
+    backgroundColor: APP.themeColor,
+    transform: [{ scale: 1.05 }],
+  },
+  actionBtnText: {
+    color: APP.text,
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  actionBtnTextAccent: {
+    color: APP.themeColor,
+  },
+  actionBtnTextFocused: {
+    color: '#0D0F14',
+    fontWeight: '800',
+  },
+  statusBanner: {
+    backgroundColor: APP.surface,
+    borderWidth: 2,
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+  },
+  statusBannerText: {
+    color: APP.text,
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  aboutCard: {
+    marginTop: 8,
+    backgroundColor: APP.surface,
+    borderWidth: 1,
+    borderColor: APP.borderSubtle,
+    borderRadius: 16,
+    padding: 22,
+    gap: 10,
+  },
+  aboutTitle: {
+    color: APP.themeColor,
+    fontSize: 22,
+    fontWeight: '800',
+  },
+  aboutText: {
+    color: APP.textMuted,
+    fontSize: 17,
+    lineHeight: 24,
+  },
+  // EMPTY / LOADING / ERROR
+  centerState: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
+  },
+  centerTitle: {
+    color: APP.text,
+    fontSize: 30,
+    fontWeight: '800',
+  },
+  centerSub: {
+    color: APP.textMuted,
+    fontSize: 20,
+    textAlign: 'center',
+    maxWidth: 640,
+  },
+  footerBar: {
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: APP.borderSubtle,
+  },
+  footerText: {
+    color: APP.textMuted,
+    fontSize: 16,
+  },
 });
