@@ -4,50 +4,60 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+$ToolsDir = Join-Path $env:LOCALAPPDATA "platform-tools"
+$LocalAdb = Join-Path $ToolsDir "adb.exe"
 
 Write-Host "==> Checking Git..." -ForegroundColor Cyan
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-    Write-Host "ERROR: Git is not installed. Install it via 'winget install Git.Git' or https://git-scm.com/download/win" -ForegroundColor Red
+    Write-Host "ERROR: Git is not installed. Install it from https://git-scm.com/download/win" -ForegroundColor Red
     exit 1
 }
 
 Write-Host "==> Checking Android Platform-Tools (adb.exe)..." -ForegroundColor Cyan
+$adbPath = $null
 $adbCmd = Get-Command adb -ErrorAction SilentlyContinue
-if (-not $adbCmd) {
+if ($adbCmd) {
+    $adbPath = $adbCmd.Source
+} else {
     $fallbackPaths = @(
+        $LocalAdb,
         "$env:LOCALAPPDATA\Microsoft\WinGet\Links\adb.exe",
         "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe",
         "C:\platform-tools\adb.exe"
     )
     foreach ($p in $fallbackPaths) {
         if (Test-Path $p) {
-            $adbCmd = Get-Command $p
+            $adbPath = $p
             break
         }
     }
 }
 
-if (-not $adbCmd) {
-    if (Get-Command winget -ErrorAction SilentlyContinue) {
-        Write-Host "    Installing Google.PlatformTools via winget..." -ForegroundColor Yellow
-        winget install --id Google.PlatformTools --exact --accept-source-agreements --accept-package-agreements
-        Write-Host "    Installed! Refreshing PATH for this session..." -ForegroundColor Green
-        $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
-    } else {
-        Write-Host "    Downloading Google Platform-Tools zip to C:\platform-tools..." -ForegroundColor Yellow
-        $zipPath = Join-Path $env:TEMP "platform-tools-latest-windows.zip"
-        Invoke-WebRequest -Uri "https://dl.google.com/android/repository/platform-tools-latest-windows.zip" -OutFile $zipPath
-        Expand-Archive -Path $zipPath -DestinationPath "C:\" -Force
-        Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
-        $env:Path = "C:\platform-tools;" + $env:Path
+if (-not $adbPath) {
+    Write-Host "    Downloading official Google Android Platform-Tools (no winget needed)..." -ForegroundColor Yellow
+    $zipPath = Join-Path $env:TEMP "platform-tools-latest-windows.zip"
+    Invoke-WebRequest -Uri "https://dl.google.com/android/repository/platform-tools-latest-windows.zip" -OutFile $zipPath -UseBasicParsing
+    Expand-Archive -Path $zipPath -DestinationPath $env:LOCALAPPDATA -Force
+    Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
+
+    if (-not (Test-Path $LocalAdb)) {
+        Write-Host "ERROR: Failed to extract adb.exe to $LocalAdb" -ForegroundColor Red
+        exit 1
     }
+    $adbPath = $LocalAdb
+
+    # Add to User PATH permanently if not already present
+    $userPath = [System.Environment]::GetEnvironmentVariable("Path", "User")
+    if (-not $userPath) { $userPath = "" }
+    if ($userPath -notlike "*$ToolsDir*") {
+        $newUserPath = if ($userPath) { "$userPath;$ToolsDir" } else { $ToolsDir }
+        [System.Environment]::SetEnvironmentVariable("Path", $newUserPath, "User")
+    }
+    $env:Path = "$ToolsDir;$env:Path"
+    Write-Host "    Installed adb.exe to $adbPath" -ForegroundColor Green
 }
 
-if (Get-Command adb -ErrorAction SilentlyContinue) {
-    adb version | Select-Object -First 2
-} else {
-    Write-Host "NOTE: Restart PowerShell once so 'adb' is on your PATH, or run .\scripts\deploy-tv.ps1 directly." -ForegroundColor Yellow
-}
+& $adbPath version | Select-Object -First 2
 
 $envFile = Join-Path $RepoRoot ".env.local"
 if (-not (Test-Path $envFile)) {
@@ -68,5 +78,5 @@ POLL_INTERVAL_SECONDS=10
 Write-Host ""
 Write-Host "Windows setup complete!" -ForegroundColor Green
 Write-Host "  1. On your Fire TV, turn ON TCP/IP (Network) Debugging under Settings -> My Fire TV -> Developer Options."
-Write-Host "  2. Deploy once right now:        .\scripts\deploy-tv.ps1"
-Write-Host "  3. Or run cloud auto-sync mode:  .\scripts\watch-and-deploy.ps1"
+Write-Host "  2. Deploy once right now:        powershell -ExecutionPolicy Bypass -File .\scripts\deploy-tv.ps1"
+Write-Host "  3. Or run cloud auto-sync mode:  powershell -ExecutionPolicy Bypass -File .\scripts\watch-and-deploy.ps1"

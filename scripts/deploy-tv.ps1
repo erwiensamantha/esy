@@ -42,6 +42,7 @@ $target = "${ip}:${port}"
 $adb = (Get-Command adb -ErrorAction SilentlyContinue).Source
 if (-not $adb) {
     $candidates = @(
+        "$env:LOCALAPPDATA\platform-tools\adb.exe",
         "$env:LOCALAPPDATA\Microsoft\WinGet\Links\adb.exe",
         "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe",
         "C:\platform-tools\adb.exe"
