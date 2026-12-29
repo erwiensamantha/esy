@@ -180,7 +180,7 @@ export default function Player({
   );
 
   const startPlayback = useCallback(
-    async (surfaceHandle: string) => {
+    async (surfaceHandle: string, modeIndex = 0) => {
       surfaceRef.current = surfaceHandle;
       if (unmountedRef.current) return;
 
@@ -225,32 +225,34 @@ export default function Player({
         let loaded = false;
         let lastErr: unknown = null;
 
-        // Tier 1: Shaka MSE (standard Vega HLS mode, sequenceMode: false)
-        try {
-          setPlaybackMode('HLS · Shaka');
-          await tryShakaLoad(video, channel.url, false);
-          loaded = true;
-        } catch (err1) {
-          lastErr = err1;
-          console.warn('[ESY TV] Shaka sequenceMode=false failed, retrying sequenceMode=true:', err1);
-          try {
-            await shakaRef.current?.detach?.();
-            await shakaRef.current?.destroy?.();
-          } catch {
-            // ignore
-          }
-          shakaRef.current = null;
-        }
-
-        // Tier 2: Shaka MSE with sequenceMode: true (for raw MPEG-TS live streams)
-        if (!loaded && !unmountedRef.current) {
+        // Tier 1 (Recommended by Amazon for live MPEG-TS HLS): Shaka MSE with sequenceMode: true
+        if (modeIndex <= 0 && !loaded && !unmountedRef.current) {
           try {
             setPlaybackMode('HLS · Live TS');
             await tryShakaLoad(video, channel.url, true);
             loaded = true;
+          } catch (err1) {
+            lastErr = err1;
+            console.warn('[ESY TV] Shaka sequenceMode=true failed, retrying sequenceMode=false:', err1);
+            try {
+              await shakaRef.current?.detach?.();
+              await shakaRef.current?.destroy?.();
+            } catch {
+              // ignore
+            }
+            shakaRef.current = null;
+          }
+        }
+
+        // Tier 2: Shaka MSE with sequenceMode: false (fMP4 / standard HLS)
+        if (modeIndex <= 1 && !loaded && !unmountedRef.current) {
+          try {
+            setPlaybackMode('HLS · Shaka');
+            await tryShakaLoad(video, channel.url, false);
+            loaded = true;
           } catch (err2) {
             lastErr = err2;
-            console.warn('[ESY TV] Shaka sequenceMode=true failed, trying direct URL mode:', err2);
+            console.warn('[ESY TV] Shaka sequenceMode=false failed, trying direct URL mode:', err2);
             try {
               await shakaRef.current?.detach?.();
               await shakaRef.current?.destroy?.();
