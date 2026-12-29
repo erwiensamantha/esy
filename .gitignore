@@ -5,8 +5,11 @@
 .vscode
 .tmp
 
-dist
+dist/*
+!dist/*.vpkg
 build
+buildinfo.json
+.env.local
 node_modules
 CMakeUserPresets.json
 npm-debug.log

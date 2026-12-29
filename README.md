@@ -1,27 +1,51 @@
 # Vega Hello World (`com.erwiensamantha.vegahelloworld`)
 
-A standalone React Native for Vega (RN 0.83) Hello World application targeting **Amazon Fire TV Vega OS 2.0**.
+A standalone React Native for Vega (RN 0.83) Hello World application targeting **Amazon Fire TV Vega OS 2.0**, set up for **Cloud ↔ GitHub ↔ Local Fire TV** sync and deployment.
 
-## Quick Deploy to Your Fire TV
+## Architecture: Cloud ↔ GitHub ↔ Local Fire TV
 
-1. Download `vegahelloworld_armv7.vpkg` from the [Releases](https://github.com/erwiensamantha/esy/releases) page onto a macOS or Ubuntu computer on the same Wi-Fi as your Fire TV.
-2. Enable **TCP/IP (Network) Debugging** on your Fire TV (*Settings → My Fire TV → Developer Options*).
-3. Connect and launch:
-
-```bash
-vega exec vda connect <FIRE_TV_IP>
-vega device list
-vega run-app vegahelloworld_armv7.vpkg com.erwiensamantha.vegahelloworld.main -d <DSN>
+```text
+[Cloud Workspace / Antigravity]
+        │  npm run cloud:publish (builds dist/vegahelloworld_armv7.vpkg)
+        ▼
+[GitHub: erwiensamantha/esy (main)]
+        │  npm run tv:watch  (auto-pulls every 10s on your local Wi-Fi)
+        ▼
+[Local Mac / Ubuntu] ──(VDA over Wi-Fi)──▶ [Fire TV: 192.168.1.63]
 ```
 
-> Or upload `vegahelloworld_armv7.vpkg` to **Amazon Appstore Live App Testing** in the Amazon Developer Console to push it to your Fire TV over the cloud.
+## 1. One-Time Local Computer Setup (macOS or Ubuntu)
 
-## Build From Source
+> **OS Note:** Amazon's Vega SDK supports **macOS** (Apple Silicon recommended) and **native Ubuntu** (20.04/22.04/24.04). Windows and WSL are not supported.
+
+Run this in your **local Terminal** on a computer connected to the **same Wi-Fi** as your Fire TV:
 
 ```bash
-npm install
-npm test
-npm run build:release
+git clone https://github.com/erwiensamantha/esy.git
+cd esy
+chmod +x scripts/*.sh
+./scripts/setup-local.sh 192.168.1.63
 ```
 
-Compiled `.vpkg` packages are generated in `build/<arch>-release/`.
+What `setup-local.sh` does:
+- Installs macOS/Ubuntu prerequisites (`jq`, `lz4`, build tools, etc.)
+- Installs **Amazon Vega CLI & SDK 2.0** (if missing)
+- Runs `npm install`
+- Creates a local `.env.local` (gitignored) pre-configured with `FIRE_TV_IP=192.168.1.63`
+
+## 2. Deploy Directly to Your Fire TV
+
+Make sure **TCP/IP (Network) Debugging** is enabled on your Fire TV (*Settings → My Fire TV → Developer Options*).
+
+| Goal | Command (run on your local computer) |
+| :--- | :--- |
+| **Deploy latest cloud/GitHub build once** | `npm run tv:deploy` |
+| **Auto-sync mode (Cloud → GitHub → TV)** | `npm run tv:watch` |
+| **Build locally and deploy to TV** | `npm run tv:build-deploy` |
+| **Deploy to a different Fire TV IP** | `./scripts/deploy-tv.sh --ip 192.168.1.XX` |
+
+With `npm run tv:watch` running locally, any time we edit code and run `npm run cloud:publish` in the cloud workspace, GitHub gets the updated `.vpkg` and your local computer automatically pushes and launches it on your Fire TV within ~10 seconds.
+
+## 3. Alternative: Cloud-Only Deploy (Amazon Live App Testing)
+
+If you don't have a macOS/Ubuntu computer locally, download [`dist/vegahelloworld_armv7.vpkg`](https://github.com/erwiensamantha/esy/raw/main/dist/vegahelloworld_armv7.vpkg) and upload it under **Live App Testing** in the [Amazon Developer Console](https://developer.amazon.com/apps-and-games/console/apps/list.html).
