@@ -81,8 +81,16 @@ if [ ! -f "$VPKG_PATH" ]; then
 fi
 
 TARGET="${FIRE_TV_IP}:${FIRE_TV_PORT}"
-echo "==> Connecting to Fire TV at $TARGET..."
-vega exec vda connect "$TARGET" || vega exec vda connect "$FIRE_TV_IP" || true
+CONNECT_TIMEOUT="${CONNECT_TIMEOUT_SECONDS:-8}"
+TIMEOUT_CMD=""
+if command -v timeout >/dev/null 2>&1; then
+  TIMEOUT_CMD="timeout ${CONNECT_TIMEOUT}"
+elif command -v gtimeout >/dev/null 2>&1; then
+  TIMEOUT_CMD="gtimeout ${CONNECT_TIMEOUT}"
+fi
+
+echo "==> Connecting to Fire TV at $TARGET (timeout ${CONNECT_TIMEOUT}s)..."
+${TIMEOUT_CMD} vega exec vda connect "$TARGET" || true
 
 echo "==> Checking connected Vega devices..."
 DEVICES_OUT="$(vega exec vda devices)"
