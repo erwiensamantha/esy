@@ -21,7 +21,7 @@ import {
   VideoPlayer,
 } from '@amazon-devices/react-native-w3cmedia';
 import Hls from './w3cmedia/hlsjsplayer';
-import shaka, { ensureVegaMediaPolyfills } from './w3cmedia/shakaplayer';
+import { ensureVegaMediaPolyfills } from './w3cmedia/shakaplayer';
 import { APP } from './config';
 import type { Channel } from './m3u';
 
@@ -40,7 +40,7 @@ type PlayerStatus = 'loading' | 'playing' | 'paused' | 'error';
 const HUD_AUTO_HIDE_MS = 5000;
 const BUFFER_DEBOUNCE_MS = 1500;
 
-const MODE_LABELS = ['Shaka · Live TS', 'Hls.js · fMP4', 'Direct URL'] as const;
+const MODE_LABELS = ['Hls.js · fMP4', 'Direct URL'] as const;
 
 function formatError(err: unknown): string {
   if (!err) return 'Unknown playback error';
@@ -88,7 +88,6 @@ export default function Player({
 }: Props) {
   const videoRef = useRef<VideoPlayer | null>(null);
   const hlsRef = useRef<any>(null);
-  const shakaRef = useRef<any>(null);
   const surfaceRef = useRef<string | null>(null);
   const unmountedRef = useRef(false);
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -132,21 +131,6 @@ export default function Player({
         hlsPlayer.stopLoad?.();
         hlsPlayer.detachMedia?.();
         hlsPlayer.destroy?.();
-      } catch {
-        // ignore
-      }
-    }
-
-    const shakaPlayer = shakaRef.current;
-    shakaRef.current = null;
-    if (shakaPlayer) {
-      try {
-        await shakaPlayer.detach?.();
-      } catch {
-        // ignore
-      }
-      try {
-        await shakaPlayer.destroy?.();
       } catch {
         // ignore
       }
@@ -252,74 +236,6 @@ export default function Player({
     [],
   );
 
-  const tryShakaLoad = useCallback(
-    async (video: VideoPlayer, url: string) => {
-      ensureVegaMediaPolyfills();
-      (globalThis as any).gmedia = video;
-
-      const ShakaPlayerCtor = shaka?.Player || shaka?.default?.Player;
-      if (!ShakaPlayerCtor) {
-        throw new Error('Shaka Player runtime unavailable');
-      }
-
-      const player = new ShakaPlayerCtor(video);
-      shakaRef.current = player;
-
-      player.configure({
-        streaming: {
-          lowLatencyMode: false,
-          bufferingGoal: 24,
-          rebufferingGoal: 2.5,
-          bufferBehind: 15,
-          inaccurateManifestTolerance: 2,
-          safeSeekOffset: 2,
-          jumpLargeGaps: true,
-          smallGapLimit: 0.5,
-          stallEnabled: true,
-          stallThreshold: 1.5,
-          stallSkip: 0.25,
-          ignoreTextStreamFailures: true,
-          retryParameters: {
-            maxAttempts: 3,
-            baseDelay: 600,
-            timeout: 15000,
-          },
-        },
-        manifest: {
-          defaultPresentationDelay: 12,
-          hls: {
-            sequenceMode: true,
-            ignoreManifestProgramDateTime: true,
-            ignoreTextStreamFailures: true,
-          },
-        },
-        abr: {
-          enabled: true,
-          defaultBandwidthEstimate: 5_000_000,
-          switchInterval: 12,
-          restrictions: {
-            minWidth: 426,
-            minHeight: 240,
-            maxWidth: 1920,
-            maxHeight: 1080,
-          },
-        },
-      });
-
-      player.addEventListener('error', (evt: any) => {
-        if (unmountedRef.current) return;
-        clearBufferTimer();
-        setIsBuffering(false);
-        setErrorDetail(formatError(evt));
-        setStatus('error');
-        setHudVisible(true);
-      });
-
-      await player.load(url);
-    },
-    [clearBufferTimer],
-  );
-
   const startPlayback = useCallback(
     async (surfaceHandle: string, startMode = 0) => {
       surfaceRef.current = surfaceHandle;
@@ -378,32 +294,15 @@ export default function Player({
           setHudVisible(true);
         });
 
-        // Mode 0 (DEFAULT): Shaka Player 4.8.5 (Live TS sequenceMode — verified flicker-free on Fire TV Vega OS)
+        // Mode 0 (DEFAULT): Amazon Vega Hls.js 1.5.11 (transmuxes MPEG-TS -> clean fMP4)
         if (startMode === 0 && !unmountedRef.current) {
-          try {
-            setPlaybackMode(MODE_LABELS[0]);
-            await tryShakaLoad(video, channel.url);
-            if (!unmountedRef.current) {
-              video.play();
-              setStatus('playing');
-            }
-            return;
-          } catch (shakaErr) {
-            const reason = formatError(shakaErr);
-            console.warn('[ESY TV] Shaka failed, falling back to Hls.js:', shakaErr);
-            setFallbackNote(`Shaka fallback: ${reason}`);
-          }
-        }
-
-        // Mode 1: Amazon Vega Hls.js 1.5.11 (transmuxes MPEG-TS -> fMP4)
-        if (startMode <= 1 && !unmountedRef.current) {
-          setPlaybackMode(MODE_LABELS[1]);
+          setPlaybackMode(MODE_LABELS[0]);
           try {
             startHlsJs(video, channel.url, (fatalData) => {
               // Automatic seamless fallback to Direct URL if Hls.js encounters a fatal error
               if (!unmountedRef.current && surfaceRef.current) {
                 setFallbackNote(`Hls.js fallback: ${formatError(fatalData)}`);
-                setModeIndex(2);
+                setModeIndex(1);
               }
             });
             return;
@@ -414,9 +313,9 @@ export default function Player({
           }
         }
 
-        // Mode 2: Direct W3C Media URL playback
+        // Mode 1: Direct W3C Media URL playback
         if (!unmountedRef.current) {
-          setPlaybackMode(MODE_LABELS[2]);
+          setPlaybackMode(MODE_LABELS[1]);
           video.src = channel.url;
           video.load();
           video.play();
@@ -432,7 +331,7 @@ export default function Player({
         }
       }
     },
-    [bumpHud, channel.url, clearBufferTimer, startHlsJs, teardownPlayer, tryShakaLoad],
+    [bumpHud, channel.url, clearBufferTimer, startHlsJs, teardownPlayer],
   );
 
   useEffect(() => {

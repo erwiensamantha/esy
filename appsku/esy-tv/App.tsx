@@ -577,7 +577,7 @@ export default function App() {
                 <Text style={styles.aboutText}>
                   Built-in playlists: Indonesia TV ({SOURCE_PAGE_URL}), News Only
                   (iptv-org News), and Sports Only (iptv-org Sports). Default
-                  playback engine: Shaka Live TS (flicker-free on Fire TV Vega OS).
+                  playback engine: Hls.js · fMP4 (flicker-free on Fire TV Vega OS).
                 </Text>
                 <Text style={styles.aboutText}>
                   Remote shortcuts: Left = Categories · Right/OK = Watch · Back =

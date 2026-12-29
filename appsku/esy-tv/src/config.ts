@@ -1,7 +1,7 @@
 // src/config.ts — ESY TV configuration, default playlists, & 10-foot TV theme palette.
 export const APP = {
   name: 'ESY TV',
-  version: '1.3.0',
+  version: '1.3.1',
   tagline: 'Live TV · News · Sports',
   themeColor: '#F5B731',
   themeGlow: 'rgba(245, 183, 49, 0.22)',
