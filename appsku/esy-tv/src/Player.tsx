@@ -40,7 +40,7 @@ type PlayerStatus = 'loading' | 'playing' | 'paused' | 'error';
 const HUD_AUTO_HIDE_MS = 5000;
 const BUFFER_DEBOUNCE_MS = 1500;
 
-const MODE_LABELS = ['Hls.js · fMP4', 'Shaka · Live TS', 'Direct URL'] as const;
+const MODE_LABELS = ['Shaka · Live TS', 'Hls.js · fMP4', 'Direct URL'] as const;
 
 function formatError(err: unknown): string {
   if (!err) return 'Unknown playback error';
@@ -378,29 +378,10 @@ export default function Player({
           setHudVisible(true);
         });
 
-        // Mode 0 (DEFAULT): Amazon Vega Hls.js 1.5.11 (transmuxes MPEG-TS -> clean fMP4)
-        if (startMode === 0) {
-          setPlaybackMode(MODE_LABELS[0]);
+        // Mode 0 (DEFAULT): Shaka Player 4.8.5 (Live TS sequenceMode — verified flicker-free on Fire TV Vega OS)
+        if (startMode === 0 && !unmountedRef.current) {
           try {
-            startHlsJs(video, channel.url, (fatalData) => {
-              // Automatic seamless fallback to Shaka if Hls.js encounters a fatal error
-              if (!unmountedRef.current && surfaceRef.current) {
-                setFallbackNote(`Hls.js fallback: ${formatError(fatalData)}`);
-                setModeIndex(1);
-              }
-            });
-            return;
-          } catch (hlsErr) {
-            const reason = formatError(hlsErr);
-            console.warn('[ESY TV] Hls.js init failed, falling back to Shaka:', hlsErr);
-            setFallbackNote(`Hls.js init: ${reason}`);
-          }
-        }
-
-        // Mode 1: Shaka Player 4.8.5 (Live TS sequenceMode)
-        if (startMode <= 1 && !unmountedRef.current) {
-          try {
-            setPlaybackMode(MODE_LABELS[1]);
+            setPlaybackMode(MODE_LABELS[0]);
             await tryShakaLoad(video, channel.url);
             if (!unmountedRef.current) {
               video.play();
@@ -409,8 +390,27 @@ export default function Player({
             return;
           } catch (shakaErr) {
             const reason = formatError(shakaErr);
-            console.warn('[ESY TV] Shaka failed, falling back to Direct URL:', shakaErr);
+            console.warn('[ESY TV] Shaka failed, falling back to Hls.js:', shakaErr);
             setFallbackNote(`Shaka fallback: ${reason}`);
+          }
+        }
+
+        // Mode 1: Amazon Vega Hls.js 1.5.11 (transmuxes MPEG-TS -> fMP4)
+        if (startMode <= 1 && !unmountedRef.current) {
+          setPlaybackMode(MODE_LABELS[1]);
+          try {
+            startHlsJs(video, channel.url, (fatalData) => {
+              // Automatic seamless fallback to Direct URL if Hls.js encounters a fatal error
+              if (!unmountedRef.current && surfaceRef.current) {
+                setFallbackNote(`Hls.js fallback: ${formatError(fatalData)}`);
+                setModeIndex(2);
+              }
+            });
+            return;
+          } catch (hlsErr) {
+            const reason = formatError(hlsErr);
+            console.warn('[ESY TV] Hls.js init failed, falling back to Direct URL:', hlsErr);
+            setFallbackNote(`Hls.js init: ${reason}`);
           }
         }
 
