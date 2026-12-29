@@ -14,9 +14,27 @@ A standalone React Native for Vega (RN 0.83) Hello World application targeting *
 [Local Mac / Ubuntu] ──(VDA over Wi-Fi)──▶ [Fire TV: 192.168.1.63]
 ```
 
-## 1. One-Time Local Computer Setup (macOS or Ubuntu)
+## 1A. Local Computer Setup on Windows (PowerShell)
 
-> **OS Note:** Amazon's Vega SDK supports **macOS** (Apple Silicon recommended) and **native Ubuntu** (20.04/22.04/24.04). Windows and WSL are not supported.
+Amazon's full Vega SDK does not run natively on Windows, **but you don't need it on Windows** — this cloud workspace builds `dist/vegahelloworld_armv7.vpkg` and pushes it to GitHub, and Windows deploys directly to your Fire TV over Wi-Fi using lightweight Android Platform-Tools (`adb.exe`, which speaks the same protocol as `vda`) + on-device `vpm install` / `vlcm launch-app`.
+
+Run this in **PowerShell** on a Windows PC on the **same Wi-Fi** as your Fire TV:
+
+```powershell
+git clone https://github.com/erwiensamantha/esy.git
+cd esy
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1 192.168.1.63
+powershell -ExecutionPolicy Bypass -File .\scripts\deploy-tv.ps1
+```
+
+To keep Windows auto-deploying every new cloud/GitHub build automatically:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\watch-and-deploy.ps1
+```
+
+## 1B. Local Computer Setup on macOS or Ubuntu
+
+> **OS Note:** Amazon's full Vega SDK supports **macOS** (Apple Silicon recommended) and **native Ubuntu** (20.04/22.04/24.04).
 
 Run this in your **local Terminal** on a computer connected to the **same Wi-Fi** as your Fire TV:
 
