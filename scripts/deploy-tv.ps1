@@ -106,6 +106,10 @@ if (-not $deviceId) {
 $vpkgName = Split-Path -Leaf $fullVpkg
 $remotePath = "/tmp/$vpkgName"
 
+$pkgName = $appId -replace "\.main$", ""
+Write-Host "==> Stopping any running instance of $pkgName on Fire TV..." -ForegroundColor Cyan
+& $adb -s $deviceId shell "vlcm terminate-app -f -p $pkgName" 2>$null | Out-Null
+
 Write-Host "==> Pushing $vpkgName to Fire TV ($deviceId)..." -ForegroundColor Cyan
 & $adb -s $deviceId push $fullVpkg $remotePath
 if ($LASTEXITCODE -ne 0) { exit 1 }

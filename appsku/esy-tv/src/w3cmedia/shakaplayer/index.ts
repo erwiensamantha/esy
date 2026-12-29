@@ -3,8 +3,44 @@
 if (typeof global.window === 'undefined') {
   global.window = global;
 }
+if (typeof global.self === 'undefined') {
+  global.self = global;
+}
 if (typeof global.navigator === 'undefined') {
   global.navigator = {};
+}
+if (typeof global.location === 'undefined') {
+  global.location = {
+    href: 'https://localhost/',
+    protocol: 'https:',
+    host: 'localhost',
+    hostname: 'localhost',
+    port: '',
+    origin: 'https://localhost',
+    pathname: '/',
+    search: '',
+    hash: '',
+  };
+}
+if (typeof global.window.location === 'undefined') {
+  global.window.location = global.location;
+}
+if (typeof global.self.location === 'undefined') {
+  global.self.location = global.location;
+}
+if (typeof global.performance === 'undefined' || typeof global.performance.now !== 'function') {
+  global.performance = { now: () => Date.now() };
+}
+if (typeof global.window.performance === 'undefined') {
+  global.window.performance = global.performance;
+}
+if (typeof global.DOMException === 'undefined') {
+  global.DOMException = class DOMException extends Error {
+    constructor(message?: string, name = 'DOMException') {
+      super(message);
+      this.name = name;
+    }
+  };
 }
 
 import Document from '../polyfills/DocumentPolyfill';
@@ -26,6 +62,17 @@ export function ensureVegaMediaPolyfills() {
   W3CMediaPolyfill.install();
   MiscPolyfill.install();
   DOMParserPolyfill.install();
+
+  // Hls.js checks `media instanceof HTMLVideoElement` and `window.getComputedStyle`
+  if (typeof global.HTMLVideoElement === 'undefined' && typeof global.HTMLMediaElement !== 'undefined') {
+    global.HTMLVideoElement = global.HTMLMediaElement;
+  }
+  if (typeof global.window.HTMLVideoElement === 'undefined' && typeof global.HTMLVideoElement !== 'undefined') {
+    global.window.HTMLVideoElement = global.HTMLVideoElement;
+  }
+  if (typeof global.window.getComputedStyle !== 'function') {
+    global.window.getComputedStyle = () => global.gmedia;
+  }
   polyfillsInstalled = true;
 }
 

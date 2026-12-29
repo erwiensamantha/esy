@@ -4,8 +4,8 @@ schema-version = 1
 [package]
 title = "ESY TV"
 id = "com.esy.tv"
-version = "1.2.0"
-build-number = 5
+version = "1.2.1"
+build-number = 6
 icon = "@image/vega-icon.png"
 
 [os.version]

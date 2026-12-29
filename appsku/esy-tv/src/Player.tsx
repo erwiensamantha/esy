@@ -97,9 +97,12 @@ export default function Player({
   const [status, setStatus] = useState<PlayerStatus>('loading');
   const [isBuffering, setIsBuffering] = useState(false);
   const [errorDetail, setErrorDetail] = useState<string>('');
+  const [fallbackNote, setFallbackNote] = useState<string>('');
   const [modeIndex, setModeIndex] = useState<number>(0);
   const [playbackMode, setPlaybackMode] = useState<string>(MODE_LABELS[0]);
   const [hudVisible, setHudVisible] = useState(true);
+  const [showStats, setShowStats] = useState(false);
+  const [qaStats, setQaStats] = useState<string>('');
   const [retryCount, setRetryCount] = useState(0);
 
   const clearBufferTimer = useCallback(() => {
@@ -204,6 +207,14 @@ export default function Player({
       const Events = HlsCtor.Events || Hls?.Events;
       const ErrorTypes = HlsCtor.ErrorTypes || Hls?.ErrorTypes;
 
+      if (Events?.MEDIA_ATTACHED) {
+        hls.on(Events.MEDIA_ATTACHED, () => {
+          if (!unmountedRef.current) {
+            hls.loadSource(url);
+          }
+        });
+      }
+
       if (Events?.MANIFEST_PARSED) {
         hls.on(Events.MANIFEST_PARSED, () => {
           if (!unmountedRef.current) {
@@ -233,8 +244,10 @@ export default function Player({
         });
       }
 
-      hls.loadSource(url);
       hls.attachMedia(video);
+      if (!Events?.MEDIA_ATTACHED) {
+        hls.loadSource(url);
+      }
     },
     [],
   );
@@ -315,6 +328,9 @@ export default function Player({
       setStatus('loading');
       setIsBuffering(false);
       setErrorDetail('');
+      if (startMode === 0) {
+        setFallbackNote('');
+      }
       bumpHud();
 
       await teardownPlayer();
@@ -366,15 +382,18 @@ export default function Player({
         if (startMode === 0) {
           setPlaybackMode(MODE_LABELS[0]);
           try {
-            startHlsJs(video, channel.url, () => {
+            startHlsJs(video, channel.url, (fatalData) => {
               // Automatic seamless fallback to Shaka if Hls.js encounters a fatal error
               if (!unmountedRef.current && surfaceRef.current) {
+                setFallbackNote(`Hls.js fallback: ${formatError(fatalData)}`);
                 setModeIndex(1);
               }
             });
             return;
           } catch (hlsErr) {
+            const reason = formatError(hlsErr);
             console.warn('[ESY TV] Hls.js init failed, falling back to Shaka:', hlsErr);
+            setFallbackNote(`Hls.js init: ${reason}`);
           }
         }
 
@@ -389,7 +408,9 @@ export default function Player({
             }
             return;
           } catch (shakaErr) {
+            const reason = formatError(shakaErr);
             console.warn('[ESY TV] Shaka failed, falling back to Direct URL:', shakaErr);
+            setFallbackNote(`Shaka fallback: ${reason}`);
           }
         }
 
@@ -438,6 +459,53 @@ export default function Player({
     });
     return () => sub.remove();
   }, [onBack]);
+
+  useEffect(() => {
+    if (!showStats) return;
+    const sample = () => {
+      const v: any = videoRef.current;
+      if (!v) {
+        setQaStats(`${playbackMode} · waiting for player`);
+        return;
+      }
+      const w = v.videoWidth || 0;
+      const h = v.videoHeight || 0;
+      const t = typeof v.currentTime === 'number' ? v.currentTime : 0;
+      let bufAhead = 0;
+      try {
+        const b = v.buffered;
+        if (b && b.length > 0) {
+          for (let i = 0; i < b.length; i++) {
+            const start = b.start(i);
+            const end = b.end(i);
+            if (t >= start - 0.5 && t <= end + 0.5) {
+              bufAhead = Math.max(0, end - t);
+              break;
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
+      let frames = '';
+      try {
+        const q = v.getVideoPlaybackQuality?.();
+        if (q) {
+          frames = ` · drop ${q.droppedVideoFrames ?? 0}/${q.totalVideoFrames ?? 0}`;
+        }
+      } catch {
+        // ignore
+      }
+      const res = w && h ? `${w}x${h}` : 'probing';
+      const note = fallbackNote ? ` · ${fallbackNote}` : '';
+      setQaStats(
+        `${playbackMode} · ${res} · buf ${bufAhead.toFixed(1)}s · t ${t.toFixed(1)}s · rs ${v.readyState ?? '?'}${frames}${note}`,
+      );
+    };
+    sample();
+    const id = setInterval(sample, 1000);
+    return () => clearInterval(id);
+  }, [showStats, playbackMode, fallbackNote]);
 
   const togglePlayPause = useCallback(() => {
     const video = videoRef.current;
@@ -553,6 +621,12 @@ export default function Player({
         </View>
       )}
 
+      {showStats && (
+        <View style={styles.qaPill} pointerEvents="none">
+          <Text style={styles.qaText}>{qaStats || playbackMode}</Text>
+        </View>
+      )}
+
       {showOverlay && (
         <View style={styles.topBar} pointerEvents="none">
           <View style={styles.topLeft}>
@@ -570,6 +644,11 @@ export default function Player({
               {channel.language ? ` · ${channel.language}` : ''} · Ch{' '}
               {channelIndex + 1}/{totalChannels} · {playbackMode}
             </Text>
+            {!!fallbackNote && (
+              <Text style={styles.fallbackText} numberOfLines={1}>
+                ⚠ {fallbackNote}
+              </Text>
+            )}
           </View>
         </View>
       )}
@@ -594,6 +673,13 @@ export default function Player({
               }}
             />
             <HudButton label={`Mode: ${playbackMode}`} onPress={cycleMode} />
+            <HudButton
+              label={showStats ? 'Stats: ON' : 'Stats'}
+              onPress={() => {
+                bumpHud();
+                setShowStats((s) => !s);
+              }}
+            />
           </TVFocusGuideView>
           <Text style={styles.remoteHint}>
             Back: Channel List · Play/Pause: Toggle · CH+/− or Rew/FF: Zap · OK: Show Controls
@@ -830,5 +916,28 @@ const styles = StyleSheet.create({
   remoteHint: {
     color: APP.textMuted,
     fontSize: 16,
+  },
+  qaPill: {
+    position: 'absolute',
+    top: 24,
+    right: 40,
+    zIndex: 4,
+    backgroundColor: 'rgba(13, 15, 20, 0.86)',
+    borderWidth: 1,
+    borderColor: APP.themeColor,
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+  },
+  qaText: {
+    color: '#FDE68A',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  fallbackText: {
+    color: '#FBBF24',
+    fontSize: 16,
+    fontWeight: '600',
+    marginTop: 2,
   },
 });
