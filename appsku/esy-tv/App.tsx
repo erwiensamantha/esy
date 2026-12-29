@@ -1,9 +1,10 @@
-// App.tsx — ESY TV v1.1.0: Modern Fire TV Vega OS Live TV experience.
-// Left TV navigation rail (auto-switches on focus/select) + 3-column channel grid +
-// full-screen HLS player + Settings, designed for the default Fire TV remote.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+// App.tsx — ESY TV v1.3.0: Modern Fire TV Vega OS Live TV experience with Multi-Playlist support.
+// Left TV navigation rail (All, Favorites, Recent, News, Sports, dynamic categories, Settings)
+// + virtualized 3-column channel grid (FlatList for 1,500+ channels) + full-screen HLS player.
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   Image,
   Pressable,
   ScrollView,
@@ -16,17 +17,22 @@ import {
   BackHandler,
   TVFocusGuideView,
 } from '@amazon-devices/react-native-kepler';
-import { APP, DEFAULT_PLAYLIST_URL, SOURCE_PAGE_URL } from './src/config';
-import { fetchPlaylist, type Channel } from './src/m3u';
+import {
+  APP,
+  DEFAULT_PLAYLISTS,
+  SOURCE_PAGE_URL,
+  type PlaylistSource,
+} from './src/config';
+import { fetchAllPlaylists, type Channel } from './src/m3u';
 import Player from './src/Player';
 import {
   loadCachedChannels,
   loadFavorites,
-  loadPlaylistUrl,
+  loadPlaylists,
   loadRecents,
   saveCachedChannels,
   saveFavorites,
-  savePlaylistUrl,
+  savePlaylists,
   saveRecents,
 } from './src/storage';
 
@@ -42,22 +48,30 @@ const CATEGORY_ICONS: Record<string, string> = {
   favorites: '★',
   recent: '⏱',
   settings: '⚙',
-  general: '🌐',
   news: '📰',
+  sports: '⚽',
+  general: '🌐',
   culture: '🎭',
   lifestyle: '✨',
   entertainment: '🎬',
-  sports: '⚽',
   music: '🎵',
   movies: '🎞',
   kids: '🧸',
+  documentary: '🎥',
+  religious: '🕊',
+  education: '📚',
 };
+
+// Pin News and Sports right below core tabs in the ESY TV sidebar menu
+const PINNED_CATEGORY_ORDER = ['news', 'sports'];
 
 function iconForCategory(name: string): string {
   return CATEGORY_ICONS[name.toLowerCase()] || '📡';
 }
 
 export default function App() {
+  const [playlists, setPlaylists] = useState<PlaylistSource[]>(DEFAULT_PLAYLISTS);
+  const [countsBySource, setCountsBySource] = useState<Record<string, number>>({});
   const [channels, setChannels] = useState<Channel[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [activeTab, setActiveTab] = useState<string>('All');
@@ -65,39 +79,73 @@ export default function App() {
   const [recents, setRecents] = useState<string[]>([]);
   const [playing, setPlaying] = useState<Channel | null>(null);
   const [focusedChannel, setFocusedChannel] = useState<Channel | null>(null);
-  const [playlistUrl, setPlaylistUrl] = useState(DEFAULT_PLAYLIST_URL);
-  const [draftUrl, setDraftUrl] = useState(DEFAULT_PLAYLIST_URL);
+
+  // Add-playlist form state in Settings
+  const [newName, setNewName] = useState('');
+  const [newCategory, setNewCategory] = useState('');
+  const [newUrl, setNewUrl] = useState('');
   const [settingsMsg, setSettingsMsg] = useState<{
     text: string;
     ok: boolean;
   } | null>(null);
 
-  const refresh = useCallback(
-    async (url: string, announce = false) => {
-      const trimmed = url.trim();
-      if (!trimmed) {
-        setSettingsMsg({ text: 'Please enter a valid M3U playlist URL.', ok: false });
-        return;
-      }
-      setState((prev) => (channels.length ? prev : 'loading'));
-      if (announce) {
-        setSettingsMsg({ text: 'Refreshing playlist…', ok: true });
-      }
-      try {
-        const { channels: fresh } = await fetchPlaylist(trimmed);
-        setChannels(fresh);
+  const refreshAll = useCallback(
+    async (sources: PlaylistSource[], announce = false) => {
+      const enabledCount = sources.filter((s) => s.enabled && s.url.trim()).length;
+      if (enabledCount === 0) {
+        setChannels([]);
+        setCountsBySource({});
         setState('ready');
-        saveCachedChannels(fresh);
         if (announce) {
           setSettingsMsg({
-            text: `Loaded ${fresh.length} channels successfully.`,
-            ok: true,
+            text: 'All playlists are disabled. Enable at least one playlist.',
+            ok: false,
           });
+        }
+        return;
+      }
+
+      setState((prev) => (channels.length ? prev : 'loading'));
+      if (announce) {
+        setSettingsMsg({
+          text: `Refreshing ${enabledCount} playlist${enabledCount > 1 ? 's' : ''}…`,
+          ok: true,
+        });
+      }
+
+      try {
+        const res = await fetchAllPlaylists(sources);
+        setCountsBySource(res.countsBySource);
+
+        if (res.channels.length > 0) {
+          setChannels(res.channels);
+          setState('ready');
+          saveCachedChannels(res.channels);
+          if (announce) {
+            const failNote = res.failedSources.length
+              ? ` (Failed: ${res.failedSources.join(', ')})`
+              : '';
+            setSettingsMsg({
+              text: `Loaded ${res.channels.length} channels from ${res.loadedSources}/${enabledCount} playlists.${failNote}`,
+              ok: res.failedSources.length === 0,
+            });
+          }
+        } else {
+          setState(channels.length ? 'ready' : 'error');
+          if (announce) {
+            setSettingsMsg({
+              text: res.failedSources.length
+                ? `Failed to load: ${res.failedSources.join(', ')}`
+                : 'No channels found in enabled playlists.',
+              ok: false,
+            });
+          }
         }
       } catch (err) {
         setState(channels.length ? 'ready' : 'error');
         if (announce) {
-          const msg = err instanceof Error ? err.message : 'Failed to fetch playlist.';
+          const msg =
+            err instanceof Error ? err.message : 'Failed to fetch playlists.';
           setSettingsMsg({ text: msg, ok: false });
         }
       }
@@ -107,35 +155,43 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      const [fav, rec, savedUrl, cached] = await Promise.all([
+      const [fav, rec, savedPlaylists, cached] = await Promise.all([
         loadFavorites(),
         loadRecents(),
-        loadPlaylistUrl(),
+        loadPlaylists(),
         loadCachedChannels(),
       ]);
       setFavorites(fav);
       setRecents(rec);
+      setPlaylists(savedPlaylists);
       if (cached.length) {
         setChannels(cached);
         setState('ready');
       }
-      const url = savedUrl || DEFAULT_PLAYLIST_URL;
-      setPlaylistUrl(url);
-      setDraftUrl(url);
-      refresh(url);
+      refreshAll(savedPlaylists);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Build sidebar items dynamically from loaded M3U groups + core tabs
+  // Build sidebar items dynamically from loaded M3U groups + pinned News/Sports + core tabs
   const sidebarItems = useMemo<SidebarItem[]>(() => {
     const groupCounts = new Map<string, number>();
     for (const ch of channels) {
       const g = ch.group || 'General';
       groupCounts.set(g, (groupCounts.get(g) || 0) + 1);
     }
+
     const dynamicGroups = Array.from(groupCounts.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .sort((a, b) => {
+        const ai = PINNED_CATEGORY_ORDER.indexOf(a[0].toLowerCase());
+        const bi = PINNED_CATEGORY_ORDER.indexOf(b[0].toLowerCase());
+        if (ai !== -1 || bi !== -1) {
+          if (ai === -1) return 1;
+          if (bi === -1) return -1;
+          return ai - bi;
+        }
+        return b[1] - a[1] || a[0].localeCompare(b[0]);
+      })
       .map(([group, count]) => ({
         id: group,
         label: group,
@@ -202,6 +258,69 @@ export default function App() {
     [recents],
   );
 
+  const handleTogglePlaylist = useCallback(
+    (id: string) => {
+      const next = playlists.map((p) =>
+        p.id === id ? { ...p, enabled: !p.enabled } : p,
+      );
+      setPlaylists(next);
+      savePlaylists(next);
+      refreshAll(next, true);
+    },
+    [playlists, refreshAll],
+  );
+
+  const handleRemovePlaylist = useCallback(
+    (id: string) => {
+      const next = playlists.filter((p) => p.id !== id);
+      setPlaylists(next);
+      savePlaylists(next);
+      refreshAll(next, true);
+    },
+    [playlists, refreshAll],
+  );
+
+  const handleAddPlaylist = useCallback(() => {
+    const trimmedUrl = newUrl.trim();
+    if (!/^https?:\/\//i.test(trimmedUrl)) {
+      setSettingsMsg({
+        text: 'Please enter a valid http:// or https:// M3U URL.',
+        ok: false,
+      });
+      return;
+    }
+    if (playlists.some((p) => p.url.trim() === trimmedUrl)) {
+      setSettingsMsg({
+        text: 'That playlist URL is already in your list.',
+        ok: false,
+      });
+      return;
+    }
+    const cleanName = newName.trim() || `Playlist ${playlists.length + 1}`;
+    const cleanCategory = newCategory.trim() || undefined;
+    const created: PlaylistSource = {
+      id: `pl-${Date.now()}`,
+      name: cleanName,
+      url: trimmedUrl,
+      category: cleanCategory,
+      enabled: true,
+    };
+    const next = [...playlists, created];
+    setPlaylists(next);
+    savePlaylists(next);
+    setNewName('');
+    setNewCategory('');
+    setNewUrl('');
+    refreshAll(next, true);
+  }, [newName, newCategory, newUrl, playlists, refreshAll]);
+
+  const handleResetDefaults = useCallback(() => {
+    const defaults = DEFAULT_PLAYLISTS.map((p) => ({ ...p }));
+    setPlaylists(defaults);
+    savePlaylists(defaults);
+    refreshAll(defaults, true);
+  }, [refreshAll]);
+
   const zapList = visible.length > 0 ? visible : channels;
 
   const zap = useCallback(
@@ -211,10 +330,29 @@ export default function App() {
         (ch) => ch.id === playing.id && ch.url === playing.url,
       );
       const safeIdx = i >= 0 ? i : 0;
-      const nextChannel = zapList[(safeIdx + dir + zapList.length) % zapList.length];
+      const nextChannel =
+        zapList[(safeIdx + dir + zapList.length) % zapList.length];
       play(nextChannel);
     },
     [playing, zapList, play],
+  );
+
+  const renderChannelItem = useCallback(
+    ({ item, index }: { item: Channel; index: number }) => (
+      <ChannelCard
+        channel={item}
+        favorite={favorites.includes(item.id)}
+        preferredFocus={activeTab === 'All' && index === 0}
+        onFocusCard={setFocusedChannel}
+        onPress={play}
+      />
+    ),
+    [activeTab, favorites, play],
+  );
+
+  const keyExtractor = useCallback(
+    (item: Channel) => item.id + '|' + item.url,
+    [],
   );
 
   if (playing) {
@@ -237,6 +375,7 @@ export default function App() {
   }
 
   const previewChannel = focusedChannel || visible[0] || null;
+  const enabledPlaylistsCount = playlists.filter((p) => p.enabled).length;
 
   return (
     <View style={styles.root}>
@@ -267,7 +406,8 @@ export default function App() {
 
         <View style={styles.sidebarFooter}>
           <Text style={styles.sidebarFooterText}>
-            {channels.length} Live Channels
+            {channels.length} Live · {enabledPlaylistsCount} Playlist
+            {enabledPlaylistsCount === 1 ? '' : 's'}
           </Text>
         </View>
       </TVFocusGuideView>
@@ -282,10 +422,14 @@ export default function App() {
             </Text>
             <Text style={styles.headerSub} numberOfLines={1}>
               {activeTab === 'Settings'
-                ? 'Manage playlist source and app preferences'
+                ? 'Manage multiple M3U playlists and menu categories'
                 : previewChannel
                   ? `Selected: ${previewChannel.name} (${previewChannel.group}${
-                      previewChannel.language ? ` · ${previewChannel.language}` : ''
+                      previewChannel.sourceName
+                        ? ` · ${previewChannel.sourceName}`
+                        : previewChannel.language
+                          ? ` · ${previewChannel.language}`
+                          : ''
                     })`
                   : `${visible.length} channels available`}
             </Text>
@@ -300,84 +444,164 @@ export default function App() {
 
         {/* Body */}
         {activeTab === 'Settings' ? (
-          <TVFocusGuideView autoFocus style={styles.settingsPanel}>
-            <Text style={styles.sectionLabel}>M3U Playlist URL</Text>
-            <FocusableInput
-              value={draftUrl}
-              onChangeText={setDraftUrl}
-              placeholder="https://example.com/playlist.m3u"
-            />
-
-            <View style={styles.actionRow}>
-              <ActionButton
-                label="Save & Reload"
-                accent
-                preferredFocus
-                onPress={() => {
-                  const next = draftUrl.trim();
-                  setPlaylistUrl(next);
-                  savePlaylistUrl(next);
-                  refresh(next, true);
-                }}
-              />
-              <ActionButton
-                label="↻ Refresh Now"
-                onPress={() => refresh(playlistUrl, true)}
-              />
-              <ActionButton
-                label="Reset Default"
-                onPress={() => {
-                  setDraftUrl(DEFAULT_PLAYLIST_URL);
-                  setPlaylistUrl(DEFAULT_PLAYLIST_URL);
-                  savePlaylistUrl(DEFAULT_PLAYLIST_URL);
-                  refresh(DEFAULT_PLAYLIST_URL, true);
-                }}
-              />
-            </View>
-
-            {settingsMsg && (
-              <View
-                style={[
-                  styles.statusBanner,
-                  {
-                    borderColor: settingsMsg.ok
-                      ? APP.successGreen
-                      : APP.liveRed,
-                  },
-                ]}>
-                <Text style={styles.statusBannerText}>{settingsMsg.text}</Text>
+          <TVFocusGuideView autoFocus style={styles.settingsWrap}>
+            <ScrollView
+              contentContainerStyle={styles.settingsPanel}
+              showsVerticalScrollIndicator={false}>
+              {/* Global Actions */}
+              <View style={styles.actionRow}>
+                <ActionButton
+                  label="↻ Refresh All Playlists"
+                  accent
+                  preferredFocus
+                  onPress={() => refreshAll(playlists, true)}
+                />
+                <ActionButton
+                  label="Reset Defaults (ID + News + Sports)"
+                  onPress={handleResetDefaults}
+                />
               </View>
-            )}
 
-            <View style={styles.aboutCard}>
-              <Text style={styles.aboutTitle}>About {APP.name} v1.1.0</Text>
-              <Text style={styles.aboutText}>
-                Default playlist: Nexonic IPTV Indonesia ({SOURCE_PAGE_URL}),
-                linking to broadcasters&apos; free public streams. Some channels
-                may be geo-restricted by their broadcaster.
+              {settingsMsg && (
+                <View
+                  style={[
+                    styles.statusBanner,
+                    {
+                      borderColor: settingsMsg.ok
+                        ? APP.successGreen
+                        : APP.liveRed,
+                    },
+                  ]}>
+                  <Text style={styles.statusBannerText}>
+                    {settingsMsg.text}
+                  </Text>
+                </View>
+              )}
+
+              {/* Configured Playlists */}
+              <Text style={styles.sectionLabel}>
+                Playlists ({playlists.length})
               </Text>
-              <Text style={styles.aboutText}>
-                Remote shortcuts: Left = Categories · Right/OK = Watch · Back =
-                Return · Play/Pause = Toggle · CH+/− = Zap channels.
-              </Text>
-            </View>
+              <View style={styles.playlistList}>
+                {playlists.map((pl) => {
+                  const cnt = countsBySource[pl.id];
+                  return (
+                    <View
+                      key={pl.id}
+                      style={[
+                        styles.playlistCard,
+                        !pl.enabled && styles.playlistCardDisabled,
+                      ]}>
+                      <View style={styles.playlistInfo}>
+                        <View style={styles.playlistHeaderRow}>
+                          <Text style={styles.playlistName} numberOfLines={1}>
+                            {pl.name}
+                          </Text>
+                          {!!pl.category && (
+                            <View style={styles.categoryBadge}>
+                              <Text style={styles.categoryBadgeText}>
+                                {pl.category}
+                              </Text>
+                            </View>
+                          )}
+                          {typeof cnt === 'number' && pl.enabled && (
+                            <Text style={styles.playlistCount}>
+                              {cnt} ch
+                            </Text>
+                          )}
+                        </View>
+                        <Text style={styles.playlistUrl} numberOfLines={1}>
+                          {pl.url}
+                        </Text>
+                      </View>
+                      <View style={styles.playlistBtns}>
+                        <ActionButton
+                          label={pl.enabled ? '✓ ON' : 'OFF'}
+                          compact
+                          accent={pl.enabled}
+                          onPress={() => handleTogglePlaylist(pl.id)}
+                        />
+                        <ActionButton
+                          label="✕ Remove"
+                          compact
+                          onPress={() => handleRemovePlaylist(pl.id)}
+                        />
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+
+              {/* Add New Playlist Form */}
+              <View style={styles.addCard}>
+                <Text style={styles.sectionLabel}>Add New M3U Playlist</Text>
+                <View style={styles.formRow}>
+                  <View style={styles.formHalf}>
+                    <Text style={styles.fieldLabel}>Playlist Name</Text>
+                    <FocusableInput
+                      value={newName}
+                      onChangeText={setNewName}
+                      placeholder="e.g. Movies, Kids, UK TV"
+                    />
+                  </View>
+                  <View style={styles.formHalf}>
+                    <Text style={styles.fieldLabel}>
+                      Menu Category (optional)
+                    </Text>
+                    <FocusableInput
+                      value={newCategory}
+                      onChangeText={setNewCategory}
+                      placeholder="e.g. Movies (blank = use M3U groups)"
+                    />
+                  </View>
+                </View>
+                <Text style={styles.fieldLabel}>M3U Playlist URL</Text>
+                <FocusableInput
+                  value={newUrl}
+                  onChangeText={setNewUrl}
+                  placeholder="https://example.com/playlist.m3u"
+                />
+                <View style={styles.actionRow}>
+                  <ActionButton
+                    label="+ Add & Load Playlist"
+                    accent
+                    onPress={handleAddPlaylist}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.aboutCard}>
+                <Text style={styles.aboutTitle}>
+                  About {APP.name} v{APP.version}
+                </Text>
+                <Text style={styles.aboutText}>
+                  Built-in playlists: Indonesia TV ({SOURCE_PAGE_URL}), News Only
+                  (iptv-org News), and Sports Only (iptv-org Sports). Default
+                  playback engine: Shaka Live TS (flicker-free on Fire TV Vega OS).
+                </Text>
+                <Text style={styles.aboutText}>
+                  Remote shortcuts: Left = Categories · Right/OK = Watch · Back =
+                  Return · Play/Pause = Toggle · CH+/− = Zap channels.
+                </Text>
+              </View>
+            </ScrollView>
           </TVFocusGuideView>
         ) : state === 'loading' ? (
           <View style={styles.centerState}>
             <ActivityIndicator size="large" color={APP.themeColor} />
-            <Text style={styles.centerTitle}>Loading channels…</Text>
+            <Text style={styles.centerTitle}>Loading playlists…</Text>
           </View>
         ) : state === 'error' ? (
           <TVFocusGuideView autoFocus style={styles.centerState}>
             <Text style={styles.centerTitle}>Could not load channel list</Text>
             <Text style={styles.centerSub}>
-              Check your Fire TV internet connection or playlist URL in Settings.
+              Check your Fire TV internet connection or playlist URLs in Settings.
             </Text>
             <ActionButton
               label="↻ Retry"
               accent
               preferredFocus
-              onPress={() => refresh(playlistUrl)}
+              onPress={() => refreshAll(playlists)}
             />
           </TVFocusGuideView>
         ) : visible.length === 0 ? (
@@ -393,20 +617,19 @@ export default function App() {
           </View>
         ) : (
           <TVFocusGuideView autoFocus style={styles.gridWrap}>
-            <ScrollView
-              contentContainerStyle={styles.grid}
-              showsVerticalScrollIndicator={false}>
-              {visible.map((ch, idx) => (
-                <ChannelCard
-                  key={ch.id + '|' + ch.url}
-                  channel={ch}
-                  favorite={favorites.includes(ch.id)}
-                  preferredFocus={activeTab === 'All' && idx === 0}
-                  onFocusCard={() => setFocusedChannel(ch)}
-                  onPress={() => play(ch)}
-                />
-              ))}
-            </ScrollView>
+            <FlatList
+              data={visible}
+              renderItem={renderChannelItem}
+              keyExtractor={keyExtractor}
+              numColumns={3}
+              columnWrapperStyle={styles.gridRow}
+              contentContainerStyle={styles.gridList}
+              showsVerticalScrollIndicator={false}
+              initialNumToRender={12}
+              maxToRenderPerBatch={12}
+              windowSize={5}
+              removeClippedSubviews
+            />
           </TVFocusGuideView>
         )}
 
@@ -483,7 +706,7 @@ function SidebarTab({
   );
 }
 
-function ChannelCard({
+const ChannelCard = memo(function ChannelCard({
   channel,
   favorite,
   preferredFocus,
@@ -493,8 +716,8 @@ function ChannelCard({
   channel: Channel;
   favorite: boolean;
   preferredFocus?: boolean;
-  onFocusCard: () => void;
-  onPress: () => void;
+  onFocusCard: (ch: Channel) => void;
+  onPress: (ch: Channel) => void;
 }) {
   const [focused, setFocused] = useState(false);
   const [logoOk, setLogoOk] = useState(true);
@@ -507,10 +730,10 @@ function ChannelCard({
 
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => onPress(channel)}
       onFocus={() => {
         setFocused(true);
-        onFocusCard();
+        onFocusCard(channel);
       }}
       onBlur={() => setFocused(false)}
       hasTVPreferredFocus={preferredFocus}
@@ -545,11 +768,15 @@ function ChannelCard({
       </Text>
       <Text style={styles.cardMeta} numberOfLines={1}>
         {channel.group}
-        {channel.language ? ` · ${channel.language}` : ''}
+        {channel.sourceName
+          ? ` · ${channel.sourceName}`
+          : channel.language
+            ? ` · ${channel.language}`
+            : ''}
       </Text>
     </Pressable>
   );
-}
+});
 
 function FocusableInput({
   value,
@@ -580,11 +807,13 @@ function ActionButton({
   label,
   onPress,
   accent,
+  compact,
   preferredFocus,
 }: {
   label: string;
   onPress: () => void;
   accent?: boolean;
+  compact?: boolean;
   preferredFocus?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
@@ -596,12 +825,14 @@ function ActionButton({
       hasTVPreferredFocus={preferredFocus}
       style={[
         styles.actionBtn,
+        compact && styles.actionBtnCompact,
         accent && styles.actionBtnAccent,
         focused && styles.actionBtnFocused,
       ]}>
       <Text
         style={[
           styles.actionBtnText,
+          compact && styles.actionBtnTextCompact,
           accent && !focused && styles.actionBtnTextAccent,
           focused && styles.actionBtnTextFocused,
         ]}>
@@ -777,12 +1008,13 @@ const styles = StyleSheet.create({
   gridWrap: {
     flex: 1,
   },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 20,
+  gridList: {
     paddingTop: 6,
     paddingBottom: 32,
+  },
+  gridRow: {
+    gap: 20,
+    marginBottom: 20,
   },
   card: {
     width: '31.5%',
@@ -862,25 +1094,107 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   // SETTINGS
-  settingsPanel: {
+  settingsWrap: {
     flex: 1,
-    maxWidth: 960,
+  },
+  settingsPanel: {
+    maxWidth: 1040,
     gap: 18,
+    paddingBottom: 40,
   },
   sectionLabel: {
     color: APP.text,
     fontSize: 22,
     fontWeight: '700',
   },
+  fieldLabel: {
+    color: APP.textMuted,
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 6,
+  },
+  playlistList: {
+    gap: 12,
+  },
+  playlistCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: APP.surface,
+    borderWidth: 1,
+    borderColor: APP.borderSubtle,
+    borderRadius: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+    gap: 16,
+  },
+  playlistCardDisabled: {
+    opacity: 0.6,
+  },
+  playlistInfo: {
+    flex: 1,
+    gap: 4,
+  },
+  playlistHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  playlistName: {
+    color: APP.text,
+    fontSize: 21,
+    fontWeight: '700',
+  },
+  categoryBadge: {
+    backgroundColor: 'rgba(245, 183, 49, 0.16)',
+    borderWidth: 1,
+    borderColor: APP.themeColor,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 2,
+  },
+  categoryBadgeText: {
+    color: APP.themeColor,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  playlistCount: {
+    color: APP.successGreen,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  playlistUrl: {
+    color: APP.textMuted,
+    fontSize: 15,
+  },
+  playlistBtns: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  addCard: {
+    backgroundColor: APP.surface,
+    borderWidth: 1,
+    borderColor: APP.borderSubtle,
+    borderRadius: 16,
+    padding: 20,
+    gap: 12,
+  },
+  formRow: {
+    flexDirection: 'row',
+    gap: 16,
+  },
+  formHalf: {
+    flex: 1,
+  },
   input: {
     color: APP.text,
-    backgroundColor: APP.surface,
-    fontSize: 20,
+    backgroundColor: APP.background,
+    fontSize: 19,
     borderWidth: 3,
     borderColor: APP.borderSubtle,
-    borderRadius: 14,
-    paddingVertical: 16,
-    paddingHorizontal: 18,
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
   },
   inputFocused: {
     borderColor: APP.themeColor,
@@ -897,7 +1211,11 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     backgroundColor: APP.surface,
     paddingVertical: 14,
-    paddingHorizontal: 26,
+    paddingHorizontal: 24,
+  },
+  actionBtnCompact: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
   },
   actionBtnAccent: {
     borderColor: APP.themeColor,
@@ -910,8 +1228,11 @@ const styles = StyleSheet.create({
   },
   actionBtnText: {
     color: APP.text,
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '700',
+  },
+  actionBtnTextCompact: {
+    fontSize: 16,
   },
   actionBtnTextAccent: {
     color: APP.themeColor,
@@ -933,23 +1254,23 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   aboutCard: {
-    marginTop: 8,
+    marginTop: 4,
     backgroundColor: APP.surface,
     borderWidth: 1,
     borderColor: APP.borderSubtle,
     borderRadius: 16,
-    padding: 22,
-    gap: 10,
+    padding: 20,
+    gap: 8,
   },
   aboutTitle: {
     color: APP.themeColor,
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '800',
   },
   aboutText: {
     color: APP.textMuted,
-    fontSize: 17,
-    lineHeight: 24,
+    fontSize: 16,
+    lineHeight: 23,
   },
   // EMPTY / LOADING / ERROR
   centerState: {
