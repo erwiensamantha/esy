@@ -5,28 +5,36 @@
   "description": "ESY TV — a Fire TV app for Vega OS, created with Vega OS App Creator.",
   "scripts": {
     "build:app": "npx react-native build-vega --build-type Release --build-version 1.0.0 --build-number 1",
+    "build:release": "npx react-native build-vega --build-type Release --build-version 1.0.0 --build-number 1",
     "build:debug": "npx react-native build-vega --build-type Debug --build-version 1.0.0 --build-number 1",
     "start": "npx react-native start"
   },
   "dependencies": {
-    "@amazon-devices/react-native-kepler": "latest",
-    "react": "latest",
-    "react-native": "latest",
-    "@amazon-devices/react-native-w3cmedia": "latest",
-    "@amazon-devices/react-native-async-storage__async-storage": "latest",
-    "@react-native-async-storage/async-storage": "npm:@amazon-devices/react-native-async-storage__async-storage@latest"
+    "@amazon-devices/react-native-kepler": "~4.0.0+rn0.83.0",
+    "@amazon-devices/react-native-w3cmedia": "~2.3.2",
+    "@amazon-devices/react-native-async-storage__async-storage": "~2.1.0",
+    "@react-native-async-storage/async-storage": "npm:@amazon-devices/react-native-async-storage__async-storage@~2.1.0",
+    "base-64": "1.0.0",
+    "fastestsmallesttextencoderdecoder": "~1.0.22",
+    "react": "19.2.0",
+    "react-native": "0.83.0",
+    "xmldom": "~0.6.0"
   },
   "devDependencies": {
-    "@babel/core": "latest",
-    "@babel/preset-env": "latest",
-    "@babel/runtime": "latest",
-    "@react-native/babel-preset": "latest",
-    "@react-native/metro-config": "latest",
-    "@react-native/typescript-config": "latest",
-    "@types/react": "latest",
-    "typescript": "latest"
+    "@amazon-devices/kepler-cli-platform": "^0",
+    "@babel/core": "^7.25.2",
+    "@babel/preset-env": "^7.25.3",
+    "@babel/runtime": "^7.25.0",
+    "@react-native-community/cli": "20.0.0",
+    "@react-native/babel-preset": "0.83.0",
+    "@react-native/metro-config": "0.83.0",
+    "@react-native/typescript-config": "0.83.0",
+    "@types/react": "^19.2.0",
+    "typescript": "5.8.3"
   },
   "kepler": {
-    "projectType": "application"
+    "projectType": "application",
+    "appName": "ESYTV",
+    "targets": ["tv"]
   }
 }

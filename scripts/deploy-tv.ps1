@@ -1,6 +1,7 @@
 param(
     [string]$FireTvIp = "",
     [string]$VpkgPath = "",
+    [string]$AppId = "",
     [switch]$NoPull
 )
 
@@ -12,8 +13,8 @@ Set-Location $RepoRoot
 $envVars = @{
     FIRE_TV_IP   = "192.168.1.63"
     FIRE_TV_PORT = "5555"
-    APP_ID       = "com.erwiensamantha.vegahelloworld.main"
-    VPKG_PATH    = "dist/vegahelloworld_armv7.vpkg"
+    APP_ID       = "com.esy.tv.main"
+    VPKG_PATH    = "dist/esy-tv_armv7.vpkg"
     SYNC_BRANCH  = "main"
 }
 
@@ -30,6 +31,7 @@ if (Test-Path $envFile) {
 
 if ($FireTvIp) { $envVars["FIRE_TV_IP"] = $FireTvIp }
 if ($VpkgPath) { $envVars["VPKG_PATH"] = $VpkgPath }
+if ($AppId)    { $envVars["APP_ID"] = $AppId }
 
 $ip = $envVars["FIRE_TV_IP"]
 $port = $envVars["FIRE_TV_PORT"]

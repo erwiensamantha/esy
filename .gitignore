@@ -8,8 +8,10 @@
 dist/*
 !dist/*.vpkg
 build
+**/build/
 buildinfo.json
+**/buildinfo.json
 .env.local
 node_modules
-CMakeUserPresets.json
+**/node_modules/
 npm-debug.log

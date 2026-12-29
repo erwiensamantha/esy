@@ -72,7 +72,7 @@ export default function App() {
 
   if (playing) {
     return (
-      <Player channel={playing} isFavorite={favorites.includes(playing.id)}
+      <Player key={playing.id + playing.url} channel={playing} isFavorite={favorites.includes(playing.id)}
         onBack={() => setPlaying(null)} onZap={zap}
         onToggleFavorite={() => toggleFavorite(playing.id)} />
     );
