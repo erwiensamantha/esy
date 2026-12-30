@@ -1,0 +1,112 @@
+#EXTM3U
+# =====================================================================
+# Indonesia - Free-To-Air (FTA) channels
+# Built from official / public broadcaster sources (not from any
+# aggregator app). Fully reproducible.
+#
+# Group "FTA - verified" : confirmed reachable (HTTP 200 + valid HLS)
+#                          even from outside Indonesia.
+# Group "FTA - ID geo"   : valid public URLs, but the CDN only answers
+#                          Indonesian IPs (or needs the shown header).
+#
+# Note: iptv-org is intentionally NOT used here.
+# =====================================================================
+
+#EXTINF:-1 tvg-id="TVRINasional.id" group-title="FTA - verified",TVRI Nasional
+https://ott-balancer.tvri.go.id/live/eds/Nasional/hls/Nasional.m3u8
+#EXTINF:-1 tvg-id="TVRIWorld.id" group-title="FTA - verified",TVRI World
+https://ott-balancer.tvri.go.id/live/eds/TVRIWorld/hls/TVRIWorld.m3u8
+#EXTINF:-1 tvg-id="TVRIJakarta.id" group-title="FTA - verified",TVRI Jakarta
+https://ott-balancer.tvri.go.id/live/eds/DKI/hls/DKI.m3u8
+#EXTINF:-1 tvg-id="MetroTV.id" group-title="FTA - verified",Metro TV
+https://edge.medcom.id/live-edge/smil:metro.smil/playlist.m3u8
+#EXTINF:-1 tvg-id="MagnaChannel.id" group-title="FTA - verified",Magna Channel
+https://edge.medcom.id/live-edge/smil:magna.smil/playlist.m3u8
+#EXTINF:-1 tvg-id="tvOne.id" group-title="FTA - verified",tvOne HD
+https://op-group1-densxvisionhd-1.dens.tv/h/h40/01.m3u8
+#EXTINF:-1 tvg-id="Moji.id" group-title="FTA - verified",Moji
+https://op-flashcon-digdayahd-1.dens.tv/h/h207/01.m3u8
+#EXTINF:-1 tvg-id="NusantaraTV.id" group-title="FTA - verified",Nusantara TV
+https://nusantaratv.siar.us/nusantaratv/live/playlist.m3u8
+#EXTINF:-1 tvg-id="BTV.id" group-title="FTA - verified",BTV
+https://lnd0t3b922.tenbytecdn.com/ta-sg1/90369cf5-6ac2-411d-b3d0-15fae10a2e2c/master.m3u8
+#EXTINF:-1 tvg-id="DAAITV.id" group-title="FTA - verified",DAAI TV
+https://pull.daaiplus.com/live-DAAIPLUS/live-DAAIPLUS_HD.m3u8
+#EXTINF:-1 tvg-id="iNews.id" group-title="FTA - verified",iNews
+https://live.i-news.tv/hls/stream.m3u8
+
+#EXTINF:-1 tvg-id="KompasTV.id" group-title="FTA - ID geo",Kompas TV
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (X11; Linux x86_64)
+https://op-group1-swiftservehd-1.dens.tv/h/h234/index.m3u8
+#EXTINF:-1 tvg-id="CNNIndonesia.id" group-title="FTA - ID geo",CNN Indonesia
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36
+#EXTVLCOPT:http-referrer=https://video.detik.com/
+https://video.detik.com/livecnn/smil:cnntv/chunklist_w268557525_b384000_sleng.m3u8
+#EXTINF:-1 tvg-id="CNBCIndonesia.id" group-title="FTA - ID geo",CNBC Indonesia
+https://live.cnbcindonesia.com/livecnbc/smil:cnbctv.smil/playlist.m3u8
+#EXTINF:-1 tvg-id="TransTV.id" group-title="FTA - ID geo",Trans TV
+https://live.cnbcindonesia.com/transtv/smil:transtv.smil/playlist.m3u8
+#EXTINF:-1 tvg-id="Trans7.id" group-title="FTA - ID geo",Trans7
+https://live.cnbcindonesia.com/trans7/smil:trans7.smil/playlist.m3u8
+#EXTINF:-1 tvg-id="ANTV.id" group-title="FTA - ID geo",ANTV
+http://103.58.160.157:8278/720-ANTV/playlist.m3u8
+#EXTINF:-1 tvg-id="BeritaSatu.id" group-title="FTA - ID geo",BeritaSatu
+https://b1news.beritasatumedia.com/Beritasatu/B1News_1280x720.m3u8
+
+# ---------------------------------------------------------------
+# TVRI regional (all verified)
+# ---------------------------------------------------------------
+#EXTINF:-1 tvg-id="TVRIAceh.id" group-title="FTA - verified",TVRI Aceh
+https://ott-balancer.tvri.go.id/live/eds/Aceh/hls/Aceh.m3u8
+#EXTINF:-1 tvg-id="TVRISumut.id" group-title="FTA - verified",TVRI North Sumatra
+https://ott-balancer.tvri.go.id/live/eds/Sumut/hls/Sumut.m3u8
+#EXTINF:-1 tvg-id="TVRISumbar.id" group-title="FTA - verified",TVRI West Sumatra
+https://ott-balancer.tvri.go.id/live/eds/Sumbar/hls/Sumbar.m3u8
+#EXTINF:-1 tvg-id="TVRIRiau.id" group-title="FTA - verified",TVRI Riau
+https://ott-balancer.tvri.go.id/live/eds/Riau/hls/Riau.m3u8
+#EXTINF:-1 tvg-id="TVRISumsel.id" group-title="FTA - verified",TVRI South Sumatra
+https://ott-balancer.tvri.go.id/live/eds/Sumsel/hls/Sumsel.m3u8
+#EXTINF:-1 tvg-id="TVRIJambi.id" group-title="FTA - verified",TVRI Jambi
+https://ott-balancer.tvri.go.id/live/eds/Jambi/hls/Jambi.m3u8
+#EXTINF:-1 tvg-id="TVRILampung.id" group-title="FTA - verified",TVRI Lampung
+https://ott-balancer.tvri.go.id/live/eds/Lampung/hls/Lampung.m3u8
+#EXTINF:-1 tvg-id="TVRIJabar.id" group-title="FTA - verified",TVRI West Java
+https://ott-balancer.tvri.go.id/live/eds/Jabar/hls/Jabar.m3u8
+#EXTINF:-1 tvg-id="TVRIJateng.id" group-title="FTA - verified",TVRI Central Java
+https://ott-balancer.tvri.go.id/live/eds/Jateng/hls/Jateng.m3u8
+#EXTINF:-1 tvg-id="TVRIJogja.id" group-title="FTA - verified",TVRI Yogyakarta
+https://ott-balancer.tvri.go.id/live/eds/Jogjakarta/hls/Jogjakarta.m3u8
+#EXTINF:-1 tvg-id="TVRIJatim.id" group-title="FTA - verified",TVRI East Java
+https://ott-balancer.tvri.go.id/live/eds/Jatim/hls/Jatim.m3u8
+#EXTINF:-1 tvg-id="TVRIBali.id" group-title="FTA - verified",TVRI Bali
+https://ott-balancer.tvri.go.id/live/eds/Bali/hls/Bali.m3u8
+#EXTINF:-1 tvg-id="TVRINTB.id" group-title="FTA - verified",TVRI West Nusa Tenggara
+https://ott-balancer.tvri.go.id/live/eds/NTB/hls/NTB.m3u8
+#EXTINF:-1 tvg-id="TVRINTT.id" group-title="FTA - verified",TVRI East Nusa Tenggara
+https://ott-balancer.tvri.go.id/live/eds/NTT/hls/NTT.m3u8
+#EXTINF:-1 tvg-id="TVRIKalbar.id" group-title="FTA - verified",TVRI West Kalimantan
+https://ott-balancer.tvri.go.id/live/eds/Kalbar/hls/Kalbar.m3u8
+#EXTINF:-1 tvg-id="TVRIKalteng.id" group-title="FTA - verified",TVRI Central Kalimantan
+https://ott-balancer.tvri.go.id/live/eds/Kalteng/hls/Kalteng.m3u8
+#EXTINF:-1 tvg-id="TVRIKalsel.id" group-title="FTA - verified",TVRI South Kalimantan
+https://ott-balancer.tvri.go.id/live/eds/Kalsel/hls/Kalsel.m3u8
+#EXTINF:-1 tvg-id="TVRIKaltim.id" group-title="FTA - verified",TVRI East Kalimantan
+https://ott-balancer.tvri.go.id/live/eds/Kaltim/hls/Kaltim.m3u8
+#EXTINF:-1 tvg-id="TVRISulut.id" group-title="FTA - verified",TVRI North Sulawesi
+https://ott-balancer.tvri.go.id/live/eds/Sulut/hls/Sulut.m3u8
+#EXTINF:-1 tvg-id="TVRISulteng.id" group-title="FTA - verified",TVRI Central Sulawesi
+https://ott-balancer.tvri.go.id/live/eds/Sulteng/hls/Sulteng.m3u8
+#EXTINF:-1 tvg-id="TVRISulsel.id" group-title="FTA - verified",TVRI South Sulawesi
+https://ott-balancer.tvri.go.id/live/eds/Sulsel/hls/Sulsel.m3u8
+#EXTINF:-1 tvg-id="TVRISultra.id" group-title="FTA - verified",TVRI Southeast Sulawesi
+https://ott-balancer.tvri.go.id/live/eds/Sultra/hls/Sultra.m3u8
+#EXTINF:-1 tvg-id="TVRISulbar.id" group-title="FTA - verified",TVRI West Sulawesi
+https://ott-balancer.tvri.go.id/live/eds/Sulbar/hls/Sulbar.m3u8
+#EXTINF:-1 tvg-id="TVRIGorontalo.id" group-title="FTA - verified",TVRI Gorontalo
+https://ott-balancer.tvri.go.id/live/eds/Gorontalo/hls/Gorontalo.m3u8
+#EXTINF:-1 tvg-id="TVRIMaluku.id" group-title="FTA - verified",TVRI Maluku
+https://ott-balancer.tvri.go.id/live/eds/Ambon/hls/Ambon.m3u8
+#EXTINF:-1 tvg-id="TVRIPapua.id" group-title="FTA - verified",TVRI Papua
+https://ott-balancer.tvri.go.id/live/eds/Papua/hls/Papua.m3u8
+#EXTINF:-1 tvg-id="TVRIPabar.id" group-title="FTA - verified",TVRI West Papua
+https://ott-balancer.tvri.go.id/live/eds/Pabar/hls/Pabar.m3u8
