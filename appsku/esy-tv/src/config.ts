@@ -1,7 +1,7 @@
 // src/config.ts — ESY TV v2.0.0 configuration, default playlists, & Midnight Cinema TV palette.
 export const APP = {
   name: 'ESY TV',
-  version: '2.1.0',
+  version: '2.1.1',
   tagline: 'Live TV · News · Sports',
   themeColor: '#F5B731',
   themeSoft: 'rgba(245, 183, 49, 0.14)',
@@ -40,10 +40,12 @@ export type PlaylistSource = {
   enabled: boolean;
 };
 
-export const DEFAULT_PLAYLIST_URL =
+export const LEGACY_INDONESIA_URL =
   'https://nexonic-technologies.github.io/nexonic-iptv/playlists/countries/id.m3u';
+export const DEFAULT_PLAYLIST_URL =
+  'https://raw.githubusercontent.com/erwiensamantha/esy/main/appsku/indonesia-fta.m3u';
 export const SOURCE_PAGE_URL =
-  'https://nexonic-technologies.github.io/nexonic-iptv/countries/id/';
+  'https://github.com/erwiensamantha/esy/blob/main/appsku/indonesia-fta.m3u';
 
 export const DEFAULT_PLAYLISTS: PlaylistSource[] = [
   {

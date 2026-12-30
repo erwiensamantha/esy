@@ -1097,22 +1097,45 @@ function FocusableInput({
   keyboardType?: 'default' | 'url';
 }) {
   const [focused, setFocused] = useState(false);
+  const [editing, setEditing] = useState(false);
+
+  if (editing) {
+    return (
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        autoFocus
+        editable
+        showSoftInputOnFocus
+        keyboardType={keyboardType}
+        returnKeyType="done"
+        onSubmitEditing={() => setEditing(false)}
+        onBlur={() => {
+          setEditing(false);
+          setFocused(false);
+        }}
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholder={placeholder}
+        placeholderTextColor={APP.textMuted}
+        style={[styles.input, styles.inputFocused]}
+      />
+    );
+  }
+
   return (
-    <TextInput
-      value={value}
-      onChangeText={onChangeText}
+    <Pressable
+      onPress={() => setEditing(true)}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
-      editable
-      showSoftInputOnFocus
-      keyboardType={keyboardType}
-      returnKeyType="done"
-      autoCapitalize="none"
-      autoCorrect={false}
-      placeholder={placeholder}
-      placeholderTextColor={APP.textMuted}
-      style={[styles.input, focused && styles.inputFocused]}
-    />
+      style={[styles.inputBtn, focused && styles.inputFocused]}>
+      <Text
+        style={value ? styles.inputValueText : styles.inputPlaceholderText}
+        numberOfLines={1}>
+        {value || placeholder}
+      </Text>
+      {focused && <Text style={styles.inputEditHint}>OK to edit</Text>}
+    </Pressable>
   );
 }
 
@@ -1724,6 +1747,33 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingVertical: 10,
     paddingHorizontal: 14,
+  },
+  inputBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: APP.background,
+    borderWidth: 2,
+    borderColor: APP.borderSubtle,
+    borderRadius: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    gap: 10,
+  },
+  inputValueText: {
+    flex: 1,
+    color: APP.text,
+    fontSize: 17,
+  },
+  inputPlaceholderText: {
+    flex: 1,
+    color: APP.textMuted,
+    fontSize: 17,
+  },
+  inputEditHint: {
+    color: APP.themeColor,
+    fontSize: 13,
+    fontWeight: '700',
   },
   inputFocused: {
     borderColor: APP.themeColor,

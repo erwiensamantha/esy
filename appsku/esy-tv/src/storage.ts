@@ -3,6 +3,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   DEFAULT_PLAYLISTS,
+  DEFAULT_PLAYLIST_URL,
+  LEGACY_INDONESIA_URL,
   type PlaylistSource,
   type QualityPref,
 } from './config';
@@ -44,7 +46,19 @@ export const saveQuality = (q: QualityPref) => write(KEYS.quality, q);
 export async function loadPlaylists(): Promise<PlaylistSource[]> {
   const saved = await read<PlaylistSource[] | null>(KEYS.playlists, null);
   if (saved && Array.isArray(saved) && saved.length > 0) {
-    return saved;
+    // Seamlessly upgrade the built-in Indonesia TV entry from legacy Nexonic URL to appsku/indonesia-fta.m3u
+    let migrated = false;
+    const upgraded = saved.map((p) => {
+      if (p.id === 'indonesia' && p.url.trim() === LEGACY_INDONESIA_URL) {
+        migrated = true;
+        return { ...p, url: DEFAULT_PLAYLIST_URL };
+      }
+      return p;
+    });
+    if (migrated) {
+      write(KEYS.playlists, upgraded);
+    }
+    return upgraded;
   }
   // One-time migration from legacy single-URL storage while keeping built-in News & Sports playlists
   const legacyUrl = await read<string | null>(KEYS.playlistUrl, null);
