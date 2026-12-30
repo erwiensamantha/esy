@@ -1,0 +1,59 @@
+#EXTM3U
+# =====================================================================
+# Indonesia News 5 - iNews | Kompas TV | Metro TV | tvOne | CNN Indonesia
+# Generated 2026-12-30
+#
+# Notes:
+#  - Metro TV, tvOne and iNews verified reachable (HTTP 200 + valid HLS)
+#    even from outside Indonesia.
+#  - Kompas TV and CNN Indonesia are IP-locked to Indonesia (their CDNs
+#    only answer Indonesian IPs). URLs below are the live ones - play
+#    them from an Indonesian connection.
+#  - The User-Agent / Referer header matters for dens.tv and detik.com;
+#    keep the #EXTVLCOPT lines (POV Rajput / VLC / TiviMate honour them).
+#  - Backup source for each channel is listed under the primary.
+# =====================================================================
+
+#EXTINF:-1 tvg-id="iNews.id" tvg-logo="https://www.rctiplus.com/assets/image/elements/logo-inews.png" group-title="Indonesia News",iNews
+https://live.i-news.tv/hls/stream.m3u8
+#EXTINF:-1 tvg-id="iNews.id" group-title="Indonesia News",iNews (backup - RCTI+)
+https://live.rctiplus.id/rctiplus/inews_720p.m3u8
+#EXTINF:-1 tvg-id="iNews.id" group-title="Indonesia News",iNews (backup - metube)
+https://cdn-livetv5.metube.id/hls/inewstv_240/index.m3u8
+
+#EXTINF:-1 tvg-id="KompasTV.id" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/4/4f/Kompas_TV_2021.svg/512px-Kompas_TV_2021.svg.png" group-title="Indonesia News",Kompas TV
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (X11; Linux x86_64)
+https://op-group1-swiftservehd-1.dens.tv/h/h234/index.m3u8
+#EXTINF:-1 tvg-id="KompasTV.id" group-title="Indonesia News",Kompas TV (backup)
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (X11; Linux x86_64)
+https://op-group1-swiftservehd-1.dens.tv/s/s104/index.m3u8
+#EXTINF:-1 tvg-id="KompasTV.id" group-title="Indonesia News",Kompas TV (backup - YouTube relay)
+https://ythls-v2.onrender.com/channel/UC5BMIWZe9isJXLZZWPWvBlg.m3u8
+
+#EXTINF:-1 tvg-id="MetroTV.id" tvg-logo="https://upload.wikimedia.org/wikipedia/id/thumb/6/6b/MetroTV_2011.svg/512px-MetroTV_2011.svg.png" group-title="Indonesia News",Metro TV
+https://edge.medcom.id/live-edge/smil:metro.smil/playlist.m3u8
+#EXTINF:-1 tvg-id="MetroTV.id" group-title="Indonesia News",Metro TV (backup - dens.tv)
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (X11; Linux x86_64)
+https://op-group1-swiftservehd-1.dens.tv/h/h211/index.m3u8
+
+#EXTINF:-1 tvg-id="tvOne.id" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/1/1c/TvOne_2019.svg/512px-TvOne_2019.svg.png" group-title="Indonesia News",tvOne
+https://op-group1-densxvisionhd-1.dens.tv/h/h40/01.m3u8
+#EXTINF:-1 tvg-id="tvOne.id" group-title="Indonesia News",tvOne (backup 1)
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (X11; Linux x86_64)
+https://op-group1-swiftservehd-1.dens.tv/h/h224/index.m3u8
+#EXTINF:-1 tvg-id="tvOne.id" group-title="Indonesia News",tvOne (backup 2)
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (X11; Linux x86_64)
+https://op-group1-swiftservehd-1.dens.tv/h/h40/index.m3u8
+
+#EXTINF:-1 tvg-id="CNNIndonesia.id" tvg-logo="https://cdn.cnnindonesia.com/cnnid/images/logo_cnn_fav.png" group-title="Indonesia News",CNN Indonesia
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36
+#EXTVLCOPT:http-referrer=https://video.detik.com/
+https://video.detik.com/livecnn/smil:cnntv/chunklist_w268557525_b384000_sleng.m3u8
+#EXTINF:-1 tvg-id="CNNIndonesia.id" group-title="Indonesia News",CNN Indonesia (backup 1)
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36
+#EXTVLCOPT:http-referrer=https://video.detik.com/
+https://live.cnnindonesia.com/livecnn/smil:cnntv.smil/playlist.m3u8
+#EXTINF:-1 tvg-id="CNNIndonesia.id" group-title="Indonesia News",CNN Indonesia (backup 2)
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36
+#EXTVLCOPT:http-referrer=https://video.detik.com/
+https://video.detik.com/livecnn/smil:cnntv/playlist.m3u8
