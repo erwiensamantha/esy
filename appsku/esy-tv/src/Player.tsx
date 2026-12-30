@@ -1,7 +1,6 @@
-// src/Player.tsx — Smooth full-screen Fire TV Vega OS HLS player (v1.2.0).
-// Primary engine: Amazon's official Vega-patched Hls.js 1.5.11 (transmuxes MPEG-TS -> fMP4
-// to eliminate raw video/mp2t TrackBuffer micro-stutter/flicker on Vega OS).
-// Automatic & 1-click fallback engines: Shaka Player 4.8.5 (Live TS) and Direct URL mode.
+// src/Player.tsx — ESY TV v2.0.0 seamless Split-Screen & Full-Screen Fire TV Vega OS HLS player.
+// Default engine: Amazon Vega Hls.js 1.5.11 (transmuxes MPEG-TS -> clean fMP4, flicker-free).
+// Alternate/fallback engine: Direct URL mode.
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -30,7 +29,8 @@ type Props = {
   channelIndex: number;
   totalChannels: number;
   isFavorite: boolean;
-  onBack: () => void;
+  isFullScreen: boolean;
+  onToggleFullScreen: () => void;
   onZap: (dir: 1 | -1) => void;
   onToggleFavorite: () => void;
 };
@@ -52,13 +52,13 @@ function formatError(err: unknown): string {
     detail?: { code?: number; message?: string };
   };
   if (e.details) return `Stream error (${e.details})`;
-  if (e.detail?.code) return `Stream error (Shaka ${e.detail.code})`;
+  if (e.detail?.code) return `Stream error (code ${e.detail.code})`;
   if (e.code) return `Stream error (code ${e.code})`;
   if (e.message) return e.message;
   return 'Could not load stream';
 }
 
-// Memoized video surface using Amazon's official PlayerScreen layout (full-bleed, zIndex: 0).
+// Persistent memoized video surface — stays mounted across Split-Screen <-> Full-Screen transitions!
 const VideoSurface = memo(function VideoSurface({
   onCreated,
   onDestroyed,
@@ -82,7 +82,8 @@ export default function Player({
   channelIndex,
   totalChannels,
   isFavorite,
-  onBack,
+  isFullScreen,
+  onToggleFullScreen,
   onZap,
   onToggleFavorite,
 }: Props) {
@@ -165,19 +166,16 @@ export default function Player({
       }
 
       const hls = new HlsCtor({
-        // Hermes has no Web Workers; run built-in MPEG-TS -> fMP4 transmuxer in-process
         enableWorker: false,
         emeEnabled: false,
         lowLatencyMode: false,
         progressive: false,
         debug: false,
-        // Steady live buffer (3 segments behind live edge, 20-40s buffer)
         backBufferLength: 30,
         maxBufferLength: 20,
         maxMaxBufferLength: 40,
         liveSyncDurationCount: 3,
         liveMaxLatencyDurationCount: 8,
-        // Crisp HD startup without bitrate-thrashing
         startLevel: -1,
         abrEwmaDefaultEstimate: 5_000_000,
         capLevelToPlayerSize: false,
@@ -299,7 +297,6 @@ export default function Player({
           setPlaybackMode(MODE_LABELS[0]);
           try {
             startHlsJs(video, channel.url, (fatalData) => {
-              // Automatic seamless fallback to Direct URL if Hls.js encounters a fatal error
               if (!unmountedRef.current && surfaceRef.current) {
                 setFallbackNote(`Hls.js fallback: ${formatError(fatalData)}`);
                 setModeIndex(1);
@@ -345,26 +342,41 @@ export default function Player({
     };
   }, [bumpHud, clearBufferTimer, teardownPlayer]);
 
+  // Re-tune smoothly when channel, retryCount, or modeIndex changes on the existing surface
   useEffect(() => {
-    if ((retryCount > 0 || modeIndex > 0) && surfaceRef.current) {
+    if (surfaceRef.current) {
       startPlayback(surfaceRef.current, modeIndex);
     }
-  }, [retryCount, modeIndex, startPlayback]);
+  }, [channel.url, retryCount, modeIndex, startPlayback]);
 
+  // Reset modeIndex to 0 when switching to a new channel
   useEffect(() => {
+    setModeIndex(0);
+  }, [channel.url]);
+
+  // Show HUD briefly whenever toggling into Full-Screen mode
+  useEffect(() => {
+    if (isFullScreen) {
+      bumpHud();
+    }
+  }, [isFullScreen, bumpHud]);
+
+  // Back in Full-Screen returns seamlessly to Split-Screen (keeps video playing!)
+  useEffect(() => {
+    if (!isFullScreen) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onBack();
+      onToggleFullScreen();
       return true;
     });
     return () => sub.remove();
-  }, [onBack]);
+  }, [isFullScreen, onToggleFullScreen]);
 
   useEffect(() => {
     if (!showStats) return;
     const sample = () => {
       const v: any = videoRef.current;
       if (!v) {
-        setQaStats(`${playbackMode} · waiting for player`);
+        setQaStats(`${playbackMode} · waiting`);
         return;
       }
       const w = v.videoWidth || 0;
@@ -424,26 +436,30 @@ export default function Player({
     setModeIndex((m) => (m + 1) % MODE_LABELS.length);
   }, [bumpHud]);
 
+  // Remote hardware keys
   useTVEventHandler((evt: HWEvent) => {
     if (evt.eventKeyAction === 1) return;
 
+    if (evt.eventType === 'playpause' || evt.eventType === 'pause') {
+      togglePlayPause();
+      return;
+    }
+    if (evt.eventType === 'channel_up' || evt.eventType === 'skip_forward') {
+      bumpHud();
+      onZap(1);
+      return;
+    }
+    if (evt.eventType === 'channel_down' || evt.eventType === 'skip_backward') {
+      bumpHud();
+      onZap(-1);
+      return;
+    }
+
+    if (!isFullScreen) return;
+
     switch (evt.eventType) {
       case 'back':
-        onBack();
-        break;
-      case 'playpause':
-      case 'pause':
-        togglePlayPause();
-        break;
-      case 'channel_up':
-      case 'skip_forward':
-        bumpHud();
-        onZap(1);
-        break;
-      case 'channel_down':
-      case 'skip_backward':
-        bumpHud();
-        onZap(-1);
+        onToggleFullScreen();
         break;
       case 'up':
       case 'down':
@@ -474,115 +490,193 @@ export default function Player({
     }
   }, []);
 
-  const showOverlay =
-    hudVisible || status === 'loading' || status === 'paused' || status === 'error';
+  const showFullHud =
+    isFullScreen &&
+    (hudVisible || status === 'loading' || status === 'paused' || status === 'error');
 
   return (
-    <View style={styles.screen}>
-      <VideoSurface
-        onCreated={handleSurfaceCreated}
-        onDestroyed={handleSurfaceDestroyed}
-      />
+    <View style={styles.stageRoot}>
+      {/* Live Video Area */}
+      <View style={styles.videoFrame}>
+        <VideoSurface
+          onCreated={handleSurfaceCreated}
+          onDestroyed={handleSurfaceDestroyed}
+        />
 
-      {status === 'loading' && (
-        <View style={styles.centerBadge} pointerEvents="none">
-          <ActivityIndicator size="large" color={APP.themeColor} />
-          <Text style={styles.centerTitle}>Tuning {channel.name}…</Text>
-          <Text style={styles.centerSub}>{playbackMode}</Text>
-        </View>
-      )}
-
-      {status === 'playing' && isBuffering && (
-        <View style={styles.bufferingPill} pointerEvents="none">
-          <ActivityIndicator size="small" color={APP.themeColor} />
-          <Text style={styles.bufferingText}>Buffering…</Text>
-        </View>
-      )}
-
-      {status === 'error' && (
-        <View style={styles.errorCard}>
-          <Text style={styles.errorTitle}>Unable to play {channel.name}</Text>
-          <Text style={styles.errorSub}>
-            {errorDetail ||
-              'This stream may be temporarily offline or region-restricted.'}
-          </Text>
-          <TVFocusGuideView autoFocus style={styles.errorActions}>
-            <HudButton
-              label="↻ Retry"
-              accent
-              preferredFocus
-              onPress={() => setRetryCount((c) => c + 1)}
-            />
-            <HudButton label={`Switch Mode (${playbackMode})`} onPress={cycleMode} />
-            <HudButton label="Next Channel →" onPress={() => onZap(1)} />
-            <HudButton label="← Channels" onPress={onBack} />
-          </TVFocusGuideView>
-        </View>
-      )}
-
-      {showStats && (
-        <View style={styles.qaPill} pointerEvents="none">
-          <Text style={styles.qaText}>{qaStats || playbackMode}</Text>
-        </View>
-      )}
-
-      {showOverlay && (
-        <View style={styles.topBar} pointerEvents="none">
-          <View style={styles.topLeft}>
-            <View style={styles.livePill}>
-              <View style={styles.liveDot} />
-              <Text style={styles.livePillText}>
-                {status === 'paused' ? 'PAUSED' : 'LIVE'}
-              </Text>
-            </View>
-            <Text style={styles.channelTitle} numberOfLines={1}>
-              {channel.name}
+        {status === 'loading' && (
+          <View style={styles.centerBadge} pointerEvents="none">
+            <ActivityIndicator size="large" color={APP.themeColor} />
+            <Text style={styles.centerTitle} numberOfLines={1}>
+              Tuning {channel.name}…
             </Text>
-            <Text style={styles.channelMeta}>
-              {channel.group}
-              {channel.language ? ` · ${channel.language}` : ''} · Ch{' '}
-              {channelIndex + 1}/{totalChannels} · {playbackMode}
-            </Text>
-            {!!fallbackNote && (
-              <Text style={styles.fallbackText} numberOfLines={1}>
-                ⚠ {fallbackNote}
-              </Text>
-            )}
+            <Text style={styles.centerSub}>{playbackMode}</Text>
           </View>
-        </View>
-      )}
+        )}
 
-      {showOverlay && status !== 'error' && (
-        <View style={styles.bottomBar}>
-          <TVFocusGuideView autoFocus style={styles.controlsRow}>
-            <HudButton label="← Channels" onPress={onBack} />
-            <HudButton label="CH −" onPress={() => onZap(-1)} />
+        {status === 'playing' && isBuffering && (
+          <View style={styles.bufferingPill} pointerEvents="none">
+            <ActivityIndicator size="small" color={APP.themeColor} />
+            <Text style={styles.bufferingText}>Buffering…</Text>
+          </View>
+        )}
+
+        {showStats && (
+          <View style={styles.qaPill} pointerEvents="none">
+            <Text style={styles.qaText}>{qaStats || playbackMode}</Text>
+          </View>
+        )}
+
+        {status === 'error' && (
+          <View style={styles.errorCard}>
+            <Text style={styles.errorTitle} numberOfLines={1}>
+              Unable to play {channel.name}
+            </Text>
+            <Text style={styles.errorSub}>
+              {errorDetail ||
+                'This stream may be temporarily offline or region-restricted.'}
+            </Text>
+            <TVFocusGuideView autoFocus={isFullScreen} style={styles.errorActions}>
+              <HudButton
+                label="↻ Retry"
+                accent
+                preferredFocus={isFullScreen}
+                onPress={() => setRetryCount((c) => c + 1)}
+              />
+              <HudButton label={`Switch Mode (${playbackMode})`} onPress={cycleMode} />
+              <HudButton label="Next Channel →" onPress={() => onZap(1)} />
+              {isFullScreen && (
+                <HudButton label="☰ Channels" onPress={onToggleFullScreen} />
+              )}
+            </TVFocusGuideView>
+          </View>
+        )}
+
+        {/* Full-Screen Top Bar */}
+        {showFullHud && (
+          <View style={styles.topBar} pointerEvents="none">
+            <View style={styles.topLeft}>
+              <View style={styles.liveRow}>
+                <View style={styles.livePill}>
+                  <View style={styles.liveDot} />
+                  <Text style={styles.livePillText}>
+                    {status === 'paused' ? 'PAUSED' : 'LIVE'}
+                  </Text>
+                </View>
+                <View style={styles.modeTag}>
+                  <Text style={styles.modeTagText}>{playbackMode}</Text>
+                </View>
+              </View>
+              <Text style={styles.channelTitle} numberOfLines={1}>
+                {channel.name}
+              </Text>
+              <Text style={styles.channelMeta}>
+                {channel.group}
+                {channel.sourceName ? ` · ${channel.sourceName}` : ''} · Ch{' '}
+                {channelIndex + 1}/{totalChannels}
+              </Text>
+              {!!fallbackNote && (
+                <Text style={styles.fallbackText} numberOfLines={1}>
+                  ⚠ {fallbackNote}
+                </Text>
+              )}
+            </View>
+          </View>
+        )}
+
+        {/* Full-Screen Bottom Controls */}
+        {showFullHud && status !== 'error' && (
+          <View style={styles.bottomBar}>
+            <TVFocusGuideView autoFocus style={styles.controlsRow}>
+              <HudButton label="☰ Channels" onPress={onToggleFullScreen} />
+              <HudButton label="CH −" onPress={() => onZap(-1)} />
+              <HudButton
+                label={status === 'paused' ? '▶ Play' : '⏸ Pause'}
+                accent
+                preferredFocus
+                onPress={togglePlayPause}
+              />
+              <HudButton label="CH +" onPress={() => onZap(1)} />
+              <HudButton
+                label={isFavorite ? '★ Favorited' : '☆ Favorite'}
+                onPress={() => {
+                  bumpHud();
+                  onToggleFavorite();
+                }}
+              />
+              <HudButton label={`Mode: ${playbackMode}`} onPress={cycleMode} />
+              <HudButton
+                label={showStats ? 'Stats: ON' : 'Stats'}
+                onPress={() => {
+                  bumpHud();
+                  setShowStats((s) => !s);
+                }}
+              />
+            </TVFocusGuideView>
+            <Text style={styles.remoteHint}>
+              Back: Channel Guide · Play/Pause: Toggle · CH+/−: Zap · OK: Controls
+            </Text>
+          </View>
+        )}
+      </View>
+
+      {/* Split-Screen Sleek Cinema Info & Control Deck (below the live video, never blocking picture!) */}
+      {!isFullScreen && (
+        <View style={styles.stageDeck}>
+          <View style={styles.deckTopRow}>
+            <View style={styles.deckTitleBlock}>
+              <View style={styles.liveRow}>
+                <View style={styles.livePillCompact}>
+                  <View style={styles.liveDot} />
+                  <Text style={styles.livePillText}>
+                    {status === 'paused' ? 'PAUSED' : 'NOW PLAYING'}
+                  </Text>
+                </View>
+                <View style={styles.modeTag}>
+                  <Text style={styles.modeTagText}>{channel.group}</Text>
+                </View>
+                <View style={styles.modeTag}>
+                  <Text style={styles.modeTagText}>{playbackMode}</Text>
+                </View>
+              </View>
+              <Text style={styles.deckTitle} numberOfLines={1}>
+                {channel.name}
+              </Text>
+              {!!fallbackNote && (
+                <Text style={styles.fallbackText} numberOfLines={1}>
+                  ⚠ {fallbackNote}
+                </Text>
+              )}
+            </View>
+          </View>
+
+          <TVFocusGuideView style={styles.deckControls}>
+            <HudButton
+              label="⛶ Full Screen"
+              accent
+              compact
+              onPress={onToggleFullScreen}
+            />
             <HudButton
               label={status === 'paused' ? '▶ Play' : '⏸ Pause'}
-              accent
-              preferredFocus
+              compact
               onPress={togglePlayPause}
             />
-            <HudButton label="CH +" onPress={() => onZap(1)} />
             <HudButton
-              label={isFavorite ? '★ Favorited' : '☆ Favorite'}
-              onPress={() => {
-                bumpHud();
-                onToggleFavorite();
-              }}
+              label={isFavorite ? '★ Saved' : '☆ Favorite'}
+              compact
+              onPress={onToggleFavorite}
             />
-            <HudButton label={`Mode: ${playbackMode}`} onPress={cycleMode} />
+            <HudButton
+              label={`Mode: ${playbackMode}`}
+              compact
+              onPress={cycleMode}
+            />
             <HudButton
               label={showStats ? 'Stats: ON' : 'Stats'}
-              onPress={() => {
-                bumpHud();
-                setShowStats((s) => !s);
-              }}
+              compact
+              onPress={() => setShowStats((s) => !s)}
             />
           </TVFocusGuideView>
-          <Text style={styles.remoteHint}>
-            Back: Channel List · Play/Pause: Toggle · CH+/− or Rew/FF: Zap · OK: Show Controls
-          </Text>
         </View>
       )}
     </View>
@@ -593,11 +687,13 @@ function HudButton({
   label,
   onPress,
   accent,
+  compact,
   preferredFocus,
 }: {
   label: string;
   onPress: () => void;
   accent?: boolean;
+  compact?: boolean;
   preferredFocus?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
@@ -610,12 +706,14 @@ function HudButton({
       hasTVPreferredFocus={preferredFocus}
       style={[
         styles.hudBtn,
+        compact && styles.hudBtnCompact,
         accent && styles.hudBtnAccent,
         focused && styles.hudBtnFocused,
       ]}>
       <Text
         style={[
           styles.hudBtnText,
+          compact && styles.hudBtnTextCompact,
           accent && !focused && styles.hudBtnTextAccent,
           focused && styles.hudBtnTextFocused,
         ]}>
@@ -626,11 +724,14 @@ function HudButton({
 }
 
 const styles = StyleSheet.create({
-  screen: {
+  stageRoot: {
     flex: 1,
-    width: '100%',
-    height: '100%',
+    backgroundColor: APP.stageBg,
+  },
+  videoFrame: {
+    flex: 1,
     backgroundColor: '#000000',
+    position: 'relative',
   },
   surfaceContainer: {
     width: '100%',
@@ -642,81 +743,112 @@ const styles = StyleSheet.create({
     flex: 1,
     zIndex: 0,
   },
+  // SPLIT-SCREEN STAGE DECK (cleanly beneath video)
+  stageDeck: {
+    backgroundColor: APP.drawerBg,
+    borderTopWidth: 1,
+    borderTopColor: APP.borderSubtle,
+    paddingHorizontal: 28,
+    paddingVertical: 18,
+    gap: 14,
+  },
+  deckTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  deckTitleBlock: {
+    flex: 1,
+    gap: 6,
+  },
+  deckTitle: {
+    color: APP.text,
+    fontSize: 28,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  deckControls: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  // OVERLAYS
   centerBadge: {
     position: 'absolute',
     top: '36%',
     alignSelf: 'center',
     zIndex: 2,
-    backgroundColor: 'rgba(13, 15, 20, 0.88)',
+    backgroundColor: 'rgba(9, 11, 16, 0.88)',
     borderWidth: 1,
     borderColor: APP.borderSubtle,
-    borderRadius: 20,
-    paddingVertical: 28,
-    paddingHorizontal: 44,
+    borderRadius: 18,
+    paddingVertical: 22,
+    paddingHorizontal: 36,
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   centerTitle: {
     color: APP.text,
-    fontSize: 28,
+    fontSize: 24,
     fontWeight: '700',
+    maxWidth: 520,
   },
   centerSub: {
     color: APP.textMuted,
-    fontSize: 18,
+    fontSize: 16,
   },
   bufferingPill: {
     position: 'absolute',
-    top: 36,
-    right: 56,
+    top: 24,
+    right: 28,
     zIndex: 2,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    backgroundColor: 'rgba(13, 15, 20, 0.82)',
+    gap: 8,
+    backgroundColor: 'rgba(9, 11, 16, 0.84)',
     borderWidth: 1,
     borderColor: APP.borderSubtle,
     borderRadius: 999,
-    paddingVertical: 8,
-    paddingHorizontal: 18,
+    paddingVertical: 7,
+    paddingHorizontal: 16,
   },
   bufferingText: {
     color: APP.text,
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '600',
   },
   errorCard: {
     position: 'absolute',
-    top: '28%',
+    top: '24%',
     alignSelf: 'center',
     zIndex: 3,
-    maxWidth: 900,
-    backgroundColor: 'rgba(18, 22, 32, 0.96)',
+    maxWidth: 720,
+    backgroundColor: 'rgba(16, 20, 31, 0.96)',
     borderWidth: 2,
-    borderColor: APP.borderSubtle,
-    borderRadius: 22,
-    padding: 36,
+    borderColor: APP.borderStrong,
+    borderRadius: 20,
+    padding: 28,
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
   },
   errorTitle: {
     color: APP.text,
-    fontSize: 32,
+    fontSize: 26,
     fontWeight: '800',
     textAlign: 'center',
   },
   errorSub: {
     color: APP.textMuted,
-    fontSize: 20,
+    fontSize: 18,
     textAlign: 'center',
-    marginBottom: 8,
+    marginBottom: 6,
   },
   errorActions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'center',
-    gap: 14,
-    marginTop: 8,
+    gap: 12,
+    marginTop: 4,
   },
   topBar: {
     position: 'absolute',
@@ -724,47 +856,74 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 2,
-    paddingTop: 36,
-    paddingBottom: 28,
-    paddingHorizontal: 56,
-    backgroundColor: 'rgba(13, 15, 20, 0.78)',
+    paddingTop: 32,
+    paddingBottom: 24,
+    paddingHorizontal: 52,
+    backgroundColor: 'rgba(9, 11, 16, 0.78)',
   },
   topLeft: {
     gap: 6,
   },
+  liveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
   livePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
     backgroundColor: 'rgba(239, 68, 68, 0.2)',
     borderWidth: 1,
     borderColor: APP.liveRed,
     borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 4,
-    gap: 8,
-    marginBottom: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 3,
+    gap: 7,
+  },
+  livePillCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(239, 68, 68, 0.18)',
+    borderWidth: 1,
+    borderColor: APP.liveRed,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    gap: 6,
   },
   liveDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
     backgroundColor: APP.liveRed,
   },
   livePillText: {
     color: '#FCA5A5',
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: '800',
-    letterSpacing: 1,
+    letterSpacing: 0.8,
+  },
+  modeTag: {
+    backgroundColor: APP.surface,
+    borderWidth: 1,
+    borderColor: APP.borderSubtle,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  modeTagText: {
+    color: APP.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
   },
   channelTitle: {
     color: APP.text,
-    fontSize: 40,
+    fontSize: 36,
     fontWeight: '800',
   },
   channelMeta: {
     color: APP.textMuted,
-    fontSize: 20,
+    fontSize: 18,
   },
   bottomBar: {
     position: 'absolute',
@@ -772,70 +931,78 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 2,
-    paddingTop: 22,
-    paddingBottom: 32,
-    paddingHorizontal: 56,
-    backgroundColor: 'rgba(13, 15, 20, 0.86)',
-    gap: 14,
+    paddingTop: 20,
+    paddingBottom: 28,
+    paddingHorizontal: 52,
+    backgroundColor: 'rgba(9, 11, 16, 0.86)',
+    gap: 12,
   },
   controlsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 14,
+    gap: 12,
   },
   hudBtn: {
-    borderWidth: 3,
+    borderWidth: 2,
     borderColor: APP.borderSubtle,
-    borderRadius: 14,
+    borderRadius: 12,
     backgroundColor: APP.surface,
-    paddingVertical: 14,
-    paddingHorizontal: 24,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+  },
+  hudBtnCompact: {
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+    borderRadius: 10,
   },
   hudBtnAccent: {
     borderColor: APP.themeColor,
-    backgroundColor: 'rgba(245, 183, 49, 0.16)',
+    backgroundColor: APP.themeSoft,
   },
   hudBtnFocused: {
-    borderColor: APP.themeColor,
+    borderColor: '#FFFFFF',
     backgroundColor: APP.themeColor,
-    transform: [{ scale: 1.07 }],
+    transform: [{ scale: 1.05 }],
   },
   hudBtnText: {
     color: APP.text,
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '700',
+  },
+  hudBtnTextCompact: {
+    fontSize: 16,
   },
   hudBtnTextAccent: {
     color: APP.themeColor,
   },
   hudBtnTextFocused: {
-    color: '#0D0F14',
+    color: '#090B10',
     fontWeight: '800',
   },
   remoteHint: {
     color: APP.textMuted,
-    fontSize: 16,
+    fontSize: 15,
   },
   qaPill: {
     position: 'absolute',
-    top: 24,
-    right: 40,
+    top: 20,
+    right: 28,
     zIndex: 4,
-    backgroundColor: 'rgba(13, 15, 20, 0.86)',
+    backgroundColor: 'rgba(9, 11, 16, 0.88)',
     borderWidth: 1,
     borderColor: APP.themeColor,
     borderRadius: 10,
-    paddingVertical: 8,
+    paddingVertical: 7,
     paddingHorizontal: 14,
   },
   qaText: {
     color: '#FDE68A',
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '600',
   },
   fallbackText: {
     color: '#FBBF24',
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '600',
     marginTop: 2,
   },
