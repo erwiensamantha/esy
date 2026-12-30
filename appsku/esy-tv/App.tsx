@@ -1047,9 +1047,9 @@ const styles = StyleSheet.create({
     backgroundColor: APP.background,
   },
 
-  // LEFT CONTENT STAGE
+  // LEFT CONTENT STAGE (80% width in split-screen, 100% in full-screen)
   leftStage: {
-    flex: 1,
+    flex: 8,
     backgroundColor: APP.stageBg,
   },
   stagePlaceholder: {
@@ -1071,32 +1071,33 @@ const styles = StyleSheet.create({
     maxWidth: 520,
   },
 
-  // RIGHT CHANNEL & CATEGORY DRAWER
+  // RIGHT CHANNEL & CATEGORY DRAWER (20% width, scaled cleanly)
   rightDrawer: {
-    width: 452,
+    flex: 2,
+    minWidth: 260,
     backgroundColor: APP.drawerBg,
     borderLeftWidth: 1,
     borderLeftColor: APP.borderSubtle,
-    paddingTop: 22,
-    paddingBottom: 14,
-    paddingHorizontal: 18,
+    paddingTop: 14,
+    paddingBottom: 10,
+    paddingHorizontal: 10,
   },
   drawerHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
-    paddingHorizontal: 4,
+    marginBottom: 10,
+    paddingHorizontal: 2,
   },
   brandCluster: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
   },
   brandMark: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
+    width: 26,
+    height: 26,
+    borderRadius: 8,
     backgroundColor: APP.themeSoft,
     borderWidth: 1.5,
     borderColor: APP.themeColor,
@@ -1104,26 +1105,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   brandMarkDot: {
-    width: 11,
-    height: 11,
-    borderRadius: 6,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
     backgroundColor: APP.themeColor,
   },
   brandTitle: {
     color: APP.text,
-    fontSize: 22,
+    fontSize: 17,
     fontWeight: '900',
-    letterSpacing: 1.2,
+    letterSpacing: 1,
   },
   brandMeta: {
     color: APP.textMuted,
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: '600',
   },
   iconPill: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
+    width: 34,
+    height: 34,
+    borderRadius: 9,
     backgroundColor: APP.surface,
     borderWidth: 2,
     borderColor: APP.borderSubtle,
@@ -1141,7 +1142,7 @@ const styles = StyleSheet.create({
   },
   iconPillText: {
     color: APP.text,
-    fontSize: 20,
+    fontSize: 16,
     fontWeight: '700',
   },
   iconPillTextActive: {
@@ -1151,9 +1152,9 @@ const styles = StyleSheet.create({
     color: '#090B10',
   },
 
-  // CATEGORY DROPDOWN
+  // CATEGORY DROPDOWN (scaled for 20% drawer)
   dropdownSection: {
-    marginBottom: 12,
+    marginBottom: 8,
     zIndex: 10,
   },
   dropdownTrigger: {
@@ -1162,10 +1163,10 @@ const styles = StyleSheet.create({
     backgroundColor: APP.surface,
     borderWidth: 2,
     borderColor: APP.borderStrong,
-    borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    gap: 10,
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    gap: 6,
   },
   dropdownTriggerOpen: {
     borderColor: APP.themeColor,
@@ -1176,12 +1177,12 @@ const styles = StyleSheet.create({
     backgroundColor: APP.themeColor,
   },
   dropdownIcon: {
-    fontSize: 18,
+    fontSize: 14,
   },
   dropdownLabel: {
     flex: 1,
     color: APP.text,
-    fontSize: 18,
+    fontSize: 14,
     fontWeight: '700',
   },
   dropdownLabelFocused: {
@@ -1191,15 +1192,15 @@ const styles = StyleSheet.create({
   dropdownCountPill: {
     backgroundColor: APP.background,
     borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 2,
+    paddingHorizontal: 7,
+    paddingVertical: 1,
   },
   dropdownCountPillFocused: {
     backgroundColor: 'rgba(9, 11, 16, 0.2)',
   },
   dropdownCountText: {
     color: APP.textSecondary,
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: '700',
   },
   dropdownCountTextFocused: {
@@ -1207,36 +1208,36 @@ const styles = StyleSheet.create({
   },
   dropdownChevron: {
     color: APP.themeColor,
-    fontSize: 18,
+    fontSize: 14,
     fontWeight: '800',
   },
   dropdownChevronFocused: {
     color: '#090B10',
   },
   dropdownMenu: {
-    marginTop: 8,
+    marginTop: 6,
     backgroundColor: APP.surfaceElevated,
     borderWidth: 1.5,
     borderColor: APP.borderStrong,
-    borderRadius: 14,
-    maxHeight: 460,
-    padding: 8,
+    borderRadius: 10,
+    maxHeight: 420,
+    padding: 6,
   },
   dropdownScroll: {
     flexGrow: 0,
   },
   dropdownList: {
-    gap: 6,
+    gap: 4,
   },
   dropdownOption: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 10,
+    borderRadius: 8,
     borderWidth: 2,
     borderColor: 'transparent',
-    paddingVertical: 11,
-    paddingHorizontal: 12,
-    gap: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    gap: 7,
   },
   dropdownOptionSelected: {
     backgroundColor: APP.themeSoft,
@@ -1246,12 +1247,12 @@ const styles = StyleSheet.create({
     borderColor: '#FFFFFF',
   },
   dropdownOptIcon: {
-    fontSize: 17,
+    fontSize: 14,
   },
   dropdownOptLabel: {
     flex: 1,
     color: APP.textSecondary,
-    fontSize: 17,
+    fontSize: 14,
     fontWeight: '600',
   },
   dropdownOptLabelSelected: {
@@ -1264,7 +1265,7 @@ const styles = StyleSheet.create({
   },
   dropdownOptCount: {
     color: APP.textMuted,
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '600',
   },
   dropdownOptCountFocused: {
@@ -1272,18 +1273,18 @@ const styles = StyleSheet.create({
   },
   dropdownCheck: {
     color: APP.themeColor,
-    fontSize: 16,
+    fontSize: 13,
     fontWeight: '900',
   },
 
-  // COMPACT CHANNEL LIST
+  // COMPACT CHANNEL LIST (scaled for 20% drawer)
   listContainer: {
     flex: 1,
   },
   channelListContent: {
-    gap: 7,
+    gap: 5,
     paddingTop: 2,
-    paddingBottom: 16,
+    paddingBottom: 12,
   },
   chRow: {
     flexDirection: 'row',
@@ -1291,10 +1292,10 @@ const styles = StyleSheet.create({
     backgroundColor: APP.surface,
     borderWidth: 2,
     borderColor: 'transparent',
-    borderRadius: 13,
-    paddingVertical: 9,
-    paddingHorizontal: 11,
-    gap: 11,
+    borderRadius: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 7,
+    gap: 7,
   },
   chRowPlaying: {
     backgroundColor: 'rgba(245, 183, 49, 0.11)',
@@ -1306,9 +1307,9 @@ const styles = StyleSheet.create({
     transform: [{ scale: 1.02 }],
   },
   chNum: {
-    width: 26,
+    width: 20,
     color: APP.textMuted,
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: '700',
     textAlign: 'center',
   },
@@ -1320,15 +1321,15 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 
-  // SMALLER, NICER 42x42 TV ICON BADGE
+  // SMALLER, SLEEK 30x30 TV ICON BADGE
   tvIconBox: {
-    width: 42,
-    height: 42,
-    borderRadius: 11,
+    width: 30,
+    height: 30,
+    borderRadius: 8,
     backgroundColor: '#0C101A',
     borderWidth: 1,
     borderColor: APP.borderSubtle,
-    padding: 5,
+    padding: 3,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -1347,24 +1348,23 @@ const styles = StyleSheet.create({
   tvIconFallback: {
     width: '100%',
     height: '100%',
-    borderRadius: 7,
+    borderRadius: 5,
     backgroundColor: '#192234',
     alignItems: 'center',
     justifyContent: 'center',
   },
   tvIconInitials: {
     color: APP.themeColor,
-    fontSize: 14,
+    fontSize: 11,
     fontWeight: '800',
-    letterSpacing: 0.4,
   },
   chTextCol: {
     flex: 1,
-    gap: 2,
+    gap: 1,
   },
   chName: {
     color: APP.text,
-    fontSize: 17,
+    fontSize: 14,
     fontWeight: '700',
   },
   chNamePlaying: {
@@ -1376,7 +1376,7 @@ const styles = StyleSheet.create({
   },
   chSub: {
     color: APP.textMuted,
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: '500',
   },
   chSubFocused: {
@@ -1386,20 +1386,20 @@ const styles = StyleSheet.create({
   chRightCol: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
   },
   chFavStar: {
     color: APP.themeColor,
-    fontSize: 15,
+    fontSize: 12,
     fontWeight: '800',
   },
   chFavStarFocused: {
     color: '#090B10',
   },
   nowBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     backgroundColor: APP.themeColor,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1409,7 +1409,7 @@ const styles = StyleSheet.create({
   },
   nowBadgeText: {
     color: '#090B10',
-    fontSize: 11,
+    fontSize: 9,
     fontWeight: '900',
   },
   nowBadgeTextFocused: {
@@ -1419,28 +1419,28 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
-    gap: 8,
+    padding: 16,
+    gap: 6,
   },
   drawerEmptyTitle: {
     color: APP.text,
-    fontSize: 20,
+    fontSize: 16,
     fontWeight: '700',
   },
   drawerEmptyText: {
     color: APP.textMuted,
-    fontSize: 15,
+    fontSize: 13,
     textAlign: 'center',
   },
   drawerFooter: {
-    paddingTop: 10,
+    paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: APP.borderSubtle,
     alignItems: 'center',
   },
   drawerFooterText: {
     color: APP.textMuted,
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: '600',
   },
 

@@ -40,7 +40,7 @@ type PlayerStatus = 'loading' | 'playing' | 'paused' | 'error';
 const HUD_AUTO_HIDE_MS = 5000;
 const BUFFER_DEBOUNCE_MS = 1500;
 
-const MODE_LABELS = ['Hls.js · fMP4', 'Direct URL'] as const;
+const MODE_LABELS = ['Direct URL', 'Hls.js · fMP4'] as const;
 
 function formatError(err: unknown): string {
   if (!err) return 'Unknown playback error';
@@ -292,14 +292,24 @@ export default function Player({
           setHudVisible(true);
         });
 
-        // Mode 0 (DEFAULT): Amazon Vega Hls.js 1.5.11 (transmuxes MPEG-TS -> clean fMP4)
+        // Mode 0 (DEFAULT): Direct W3C Media URL playback (native Vega OS GStreamer HLS)
         if (startMode === 0 && !unmountedRef.current) {
           setPlaybackMode(MODE_LABELS[0]);
+          video.src = channel.url;
+          video.load();
+          video.play();
+          setStatus('playing');
+          return;
+        }
+
+        // Mode 1: Amazon Vega Hls.js 1.5.11 (transmuxes MPEG-TS -> fMP4)
+        if (!unmountedRef.current) {
+          setPlaybackMode(MODE_LABELS[1]);
           try {
             startHlsJs(video, channel.url, (fatalData) => {
               if (!unmountedRef.current && surfaceRef.current) {
                 setFallbackNote(`Hls.js fallback: ${formatError(fatalData)}`);
-                setModeIndex(1);
+                setModeIndex(0);
               }
             });
             return;
@@ -307,16 +317,12 @@ export default function Player({
             const reason = formatError(hlsErr);
             console.warn('[ESY TV] Hls.js init failed, falling back to Direct URL:', hlsErr);
             setFallbackNote(`Hls.js init: ${reason}`);
+            setPlaybackMode(MODE_LABELS[0]);
+            video.src = channel.url;
+            video.load();
+            video.play();
+            setStatus('playing');
           }
-        }
-
-        // Mode 1: Direct W3C Media URL playback
-        if (!unmountedRef.current) {
-          setPlaybackMode(MODE_LABELS[1]);
-          video.src = channel.url;
-          video.load();
-          video.play();
-          setStatus('playing');
         }
       } catch (err) {
         if (!unmountedRef.current) {
@@ -619,60 +625,48 @@ export default function Player({
         )}
       </View>
 
-      {/* Split-Screen Sleek Cinema Info & Control Deck (below the live video, never blocking picture!) */}
+      {/* Split-Screen Slim Single-Row Cinema Bar (maximizes live video area!) */}
       {!isFullScreen && (
         <View style={styles.stageDeck}>
-          <View style={styles.deckTopRow}>
-            <View style={styles.deckTitleBlock}>
-              <View style={styles.liveRow}>
-                <View style={styles.livePillCompact}>
-                  <View style={styles.liveDot} />
-                  <Text style={styles.livePillText}>
-                    {status === 'paused' ? 'PAUSED' : 'NOW PLAYING'}
-                  </Text>
-                </View>
-                <View style={styles.modeTag}>
-                  <Text style={styles.modeTagText}>{channel.group}</Text>
-                </View>
-                <View style={styles.modeTag}>
-                  <Text style={styles.modeTagText}>{playbackMode}</Text>
-                </View>
-              </View>
-              <Text style={styles.deckTitle} numberOfLines={1}>
-                {channel.name}
+          <View style={styles.deckTitleBlock}>
+            <View style={styles.livePillCompact}>
+              <View style={styles.liveDot} />
+              <Text style={styles.livePillText}>
+                {status === 'paused' ? 'PAUSED' : 'LIVE'}
               </Text>
-              {!!fallbackNote && (
-                <Text style={styles.fallbackText} numberOfLines={1}>
-                  ⚠ {fallbackNote}
-                </Text>
-              )}
+            </View>
+            <Text style={styles.deckTitle} numberOfLines={1}>
+              {channel.name}
+            </Text>
+            <View style={styles.modeTag}>
+              <Text style={styles.modeTagText}>{playbackMode}</Text>
             </View>
           </View>
 
           <TVFocusGuideView style={styles.deckControls}>
             <HudButton
-              label="⛶ Full Screen"
+              label="⛶ Full"
               accent
               compact
               onPress={onToggleFullScreen}
             />
             <HudButton
-              label={status === 'paused' ? '▶ Play' : '⏸ Pause'}
+              label={status === 'paused' ? '▶' : '⏸'}
               compact
               onPress={togglePlayPause}
             />
             <HudButton
-              label={isFavorite ? '★ Saved' : '☆ Favorite'}
+              label={isFavorite ? '★' : '☆'}
               compact
               onPress={onToggleFavorite}
             />
             <HudButton
-              label={`Mode: ${playbackMode}`}
+              label="Mode"
               compact
               onPress={cycleMode}
             />
             <HudButton
-              label={showStats ? 'Stats: ON' : 'Stats'}
+              label={showStats ? 'Stats●' : 'Stats'}
               compact
               onPress={() => setShowStats((s) => !s)}
             />
@@ -743,34 +737,35 @@ const styles = StyleSheet.create({
     flex: 1,
     zIndex: 0,
   },
-  // SPLIT-SCREEN STAGE DECK (cleanly beneath video)
+  // SPLIT-SCREEN SLIM SINGLE-ROW BAR (maximizes video height)
   stageDeck: {
-    backgroundColor: APP.drawerBg,
-    borderTopWidth: 1,
-    borderTopColor: APP.borderSubtle,
-    paddingHorizontal: 28,
-    paddingVertical: 18,
-    gap: 14,
-  },
-  deckTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    backgroundColor: APP.drawerBg,
+    borderTopWidth: 1,
+    borderTopColor: APP.borderSubtle,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    gap: 12,
   },
   deckTitleBlock: {
     flex: 1,
-    gap: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   deckTitle: {
+    flexShrink: 1,
     color: APP.text,
-    fontSize: 28,
+    fontSize: 20,
     fontWeight: '800',
     letterSpacing: 0.2,
   },
   deckControls: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
+    alignItems: 'center',
+    gap: 8,
   },
   // OVERLAYS
   centerBadge: {
@@ -951,9 +946,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   hudBtnCompact: {
-    paddingVertical: 9,
-    paddingHorizontal: 16,
-    borderRadius: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 9,
   },
   hudBtnAccent: {
     borderColor: APP.themeColor,
@@ -970,7 +965,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   hudBtnTextCompact: {
-    fontSize: 16,
+    fontSize: 14,
   },
   hudBtnTextAccent: {
     color: APP.themeColor,
