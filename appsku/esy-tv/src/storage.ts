@@ -1,7 +1,11 @@
 // src/storage.ts — persistence via Amazon's Vega AsyncStorage port
 // (@amazon-devices/react-native-async-storage__async-storage).
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { DEFAULT_PLAYLISTS, type PlaylistSource } from './config';
+import {
+  DEFAULT_PLAYLISTS,
+  type PlaylistSource,
+  type QualityPref,
+} from './config';
 import type { Channel } from './m3u';
 
 const KEYS = {
@@ -9,6 +13,7 @@ const KEYS = {
   recents: 'esy.recents',
   playlistUrl: 'esy.playlistUrl',
   playlists: 'esy.playlists.v1',
+  quality: 'esy.quality.v1',
   cache: 'esy.channelCache',
 };
 
@@ -33,6 +38,8 @@ export const loadFavorites = () => read<string[]>(KEYS.favorites, []);
 export const saveFavorites = (ids: string[]) => write(KEYS.favorites, ids);
 export const loadRecents = () => read<string[]>(KEYS.recents, []);
 export const saveRecents = (ids: string[]) => write(KEYS.recents, ids.slice(0, 20));
+export const loadQuality = () => read<QualityPref>(KEYS.quality, 'best');
+export const saveQuality = (q: QualityPref) => write(KEYS.quality, q);
 
 export async function loadPlaylists(): Promise<PlaylistSource[]> {
   const saved = await read<PlaylistSource[] | null>(KEYS.playlists, null);

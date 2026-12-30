@@ -23,8 +23,10 @@ import {
 import {
   APP,
   DEFAULT_PLAYLISTS,
+  QUALITY_OPTIONS,
   SOURCE_PAGE_URL,
   type PlaylistSource,
+  type QualityPref,
 } from './src/config';
 import { fetchAllPlaylists, type Channel } from './src/m3u';
 import Player from './src/Player';
@@ -32,12 +34,16 @@ import {
   loadCachedChannels,
   loadFavorites,
   loadPlaylists,
+  loadQuality,
   loadRecents,
   saveCachedChannels,
   saveFavorites,
   savePlaylists,
+  saveQuality,
   saveRecents,
 } from './src/storage';
+
+const AUTO_FULLSCREEN_MS = 15_000;
 
 type CategoryOption = {
   id: string;
@@ -86,6 +92,8 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [drawerFocusTick, setDrawerFocusTick] = useState(0);
+  const [activityTick, setActivityTick] = useState(0);
+  const [quality, setQuality] = useState<QualityPref>('best');
 
   const [favorites, setFavorites] = useState<string[]>([]);
   const [recents, setRecents] = useState<string[]>([]);
@@ -178,15 +186,17 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      const [fav, rec, savedPlaylists, cached] = await Promise.all([
+      const [fav, rec, savedPlaylists, cached, savedQuality] = await Promise.all([
         loadFavorites(),
         loadRecents(),
         loadPlaylists(),
         loadCachedChannels(),
+        loadQuality(),
       ]);
       setFavorites(fav);
       setRecents(rec);
       setPlaylists(savedPlaylists);
+      setQuality(savedQuality);
       if (cached.length) {
         setChannels(cached);
         setState('ready');
@@ -257,6 +267,7 @@ export default function App() {
   // Unified Back button hierarchy — NEVER closes app without confirmation!
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setActivityTick((t) => t + 1);
       if (showExitConfirm) {
         setShowExitConfirm(false);
         return true;
@@ -280,9 +291,21 @@ export default function App() {
     return () => sub.remove();
   }, [showExitConfirm, dropdownOpen, showSettings, isFullScreen]);
 
-  // Fire TV Remote Options (☰ / menu) button activates channel selection drawer
+  // Auto Full-Screen after 15 seconds of inactivity while watching in Split-Screen
+  useEffect(() => {
+    if (!activeChannel || isFullScreen || showSettings || showExitConfirm || dropdownOpen) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setIsFullScreen(true);
+    }, AUTO_FULLSCREEN_MS);
+    return () => clearTimeout(timer);
+  }, [activeChannel, isFullScreen, showSettings, showExitConfirm, dropdownOpen, activityTick]);
+
+  // Fire TV Remote Options (☰ / menu) button activates channel selection drawer + resets idle timer
   useTVEventHandler((evt: HWEvent) => {
     if (evt.eventKeyAction === 1) return;
+    setActivityTick((t) => t + 1);
     if (evt.eventType === 'menu') {
       setShowExitConfirm(false);
       setShowSettings(false);
@@ -291,6 +314,18 @@ export default function App() {
       setDrawerFocusTick((t) => t + 1);
     }
   });
+
+  const handleSelectQuality = useCallback((q: QualityPref) => {
+    setQuality(q);
+    saveQuality(q);
+  }, []);
+
+  const handleCycleQuality = useCallback(() => {
+    const idx = QUALITY_OPTIONS.findIndex((o) => o.id === quality);
+    const next = QUALITY_OPTIONS[(idx + 1) % QUALITY_OPTIONS.length].id;
+    setQuality(next);
+    saveQuality(next);
+  }, [quality]);
 
   const toggleFavorite = useCallback(
     (id: string) => {
@@ -580,6 +615,7 @@ export default function App() {
                   value={newUrl}
                   onChangeText={setNewUrl}
                   placeholder="https://example.com/playlist.m3u"
+                  keyboardType="url"
                 />
                 <View style={styles.actionRow}>
                   <ActionButton
@@ -590,14 +626,34 @@ export default function App() {
                 </View>
               </View>
 
+              {/* Stream Quality Preference */}
+              <View style={styles.addCard}>
+                <Text style={styles.sectionLabel}>Default Stream Quality</Text>
+                <Text style={styles.fieldLabel}>
+                  Best (Auto) starts at the highest available quality and falls
+                  back to lower resolutions automatically.
+                </Text>
+                <View style={styles.actionRow}>
+                  {QUALITY_OPTIONS.map((opt) => (
+                    <ActionButton
+                      key={opt.id}
+                      label={quality === opt.id ? `✓ ${opt.label}` : opt.label}
+                      compact
+                      accent={quality === opt.id}
+                      onPress={() => handleSelectQuality(opt.id)}
+                    />
+                  ))}
+                </View>
+              </View>
+
               <View style={styles.aboutCard}>
                 <Text style={styles.aboutTitle}>
                   {APP.name} v{APP.version} · Cinema Edition
                 </Text>
                 <Text style={styles.aboutText}>
                   Built-in sources: Indonesia TV ({SOURCE_PAGE_URL}), News Only,
-                  and Sports Only. Powered by Amazon Vega Hls.js (fMP4) for
-                  smooth, flicker-free streaming.
+                  and Sports Only. Auto Full-Screen activates after 15s idle.
+                  Press Options (☰) anytime to open the channel list.
                 </Text>
               </View>
             </ScrollView>
@@ -609,9 +665,11 @@ export default function App() {
             totalChannels={Math.max(1, zapList.length)}
             isFavorite={favorites.includes(activeChannel.id)}
             isFullScreen={isFullScreen}
+            quality={quality}
             onToggleFullScreen={() => setIsFullScreen((f) => !f)}
             onZap={zap}
             onToggleFavorite={() => toggleFavorite(activeChannel.id)}
+            onCycleQuality={handleCycleQuality}
           />
         ) : state === 'loading' ? (
           <View style={styles.stagePlaceholder}>
@@ -1031,10 +1089,12 @@ function FocusableInput({
   value,
   onChangeText,
   placeholder,
+  keyboardType = 'default',
 }: {
   value: string;
   onChangeText: (t: string) => void;
   placeholder: string;
+  keyboardType?: 'default' | 'url';
 }) {
   const [focused, setFocused] = useState(false);
   return (
@@ -1043,6 +1103,10 @@ function FocusableInput({
       onChangeText={onChangeText}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
+      editable
+      showSoftInputOnFocus
+      keyboardType={keyboardType}
+      returnKeyType="done"
       autoCapitalize="none"
       autoCorrect={false}
       placeholder={placeholder}

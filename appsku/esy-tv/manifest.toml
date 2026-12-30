@@ -4,8 +4,8 @@ schema-version = 1
 [package]
 title = "ESY TV"
 id = "com.esy.tv"
-version = "2.0.2"
-build-number = 11
+version = "2.1.0"
+build-number = 12
 icon = "@image/vega-icon.png"
 
 [os.version]
@@ -19,7 +19,7 @@ runtime-module = "/com.amazon.kepler.runtime.react_native_kepler_4@IReactNativeK
 launch-type = "singleton"
 categories = ["com.amazon.category.main"]
 
-# Media playback, hardware video buffers/decoders, GIPC A/V bridge, and remote input
+# Media playback, hardware video buffers/decoders, GIPC A/V bridge, remote input, and virtual keyboard
 [wants]
 [[wants.service]]
 id = "com.amazon.media.server"
@@ -35,6 +35,8 @@ id = "com.amazon.mediatransform.service"
 id = "com.amazon.gipc.uuid.*"
 [[wants.service]]
 id = "com.amazon.inputd.service"
+[[wants.service]]
+id = "com.amazon.inputmethod.service"
 [[wants.service]]
 id = "com.amazon.audio.stream"
 [[wants.service]]

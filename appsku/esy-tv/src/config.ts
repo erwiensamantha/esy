@@ -1,7 +1,7 @@
 // src/config.ts — ESY TV v2.0.0 configuration, default playlists, & Midnight Cinema TV palette.
 export const APP = {
   name: 'ESY TV',
-  version: '2.0.2',
+  version: '2.1.0',
   tagline: 'Live TV · News · Sports',
   themeColor: '#F5B731',
   themeSoft: 'rgba(245, 183, 49, 0.14)',
@@ -20,6 +20,16 @@ export const APP = {
   liveRed: '#EF4444',
   successGreen: '#22C55E',
 };
+
+export type QualityPref = 'best' | '1080p' | '720p' | '480p' | '360p';
+
+export const QUALITY_OPTIONS: { id: QualityPref; label: string; shortLabel: string; maxHeight: number }[] = [
+  { id: 'best', label: 'Best (Auto)', shortLabel: 'Best', maxHeight: 9999 },
+  { id: '1080p', label: '1080p HD', shortLabel: '1080p', maxHeight: 1080 },
+  { id: '720p', label: '720p HD', shortLabel: '720p', maxHeight: 720 },
+  { id: '480p', label: '480p SD', shortLabel: '480p', maxHeight: 480 },
+  { id: '360p', label: '360p Low', shortLabel: '360p', maxHeight: 360 },
+];
 
 export type PlaylistSource = {
   id: string;

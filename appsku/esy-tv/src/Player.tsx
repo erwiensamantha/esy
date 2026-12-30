@@ -20,7 +20,7 @@ import {
 } from '@amazon-devices/react-native-w3cmedia';
 import Hls from './w3cmedia/hlsjsplayer';
 import { ensureVegaMediaPolyfills } from './w3cmedia/shakaplayer';
-import { APP } from './config';
+import { APP, QUALITY_OPTIONS, type QualityPref } from './config';
 import type { Channel } from './m3u';
 
 type Props = {
@@ -29,9 +29,11 @@ type Props = {
   totalChannels: number;
   isFavorite: boolean;
   isFullScreen: boolean;
+  quality: QualityPref;
   onToggleFullScreen: () => void;
   onZap: (dir: 1 | -1) => void;
   onToggleFavorite: () => void;
+  onCycleQuality: () => void;
 };
 
 type PlayerStatus = 'loading' | 'playing' | 'paused' | 'error';
@@ -40,6 +42,35 @@ const HUD_AUTO_HIDE_MS = 5000;
 const BUFFER_DEBOUNCE_MS = 1500;
 
 const MODE_LABELS = ['Direct URL', 'Hls.js · fMP4'] as const;
+
+function applyHlsQuality(hls: any, pref: QualityPref): string {
+  const levels: Array<{ height?: number; bitrate?: number }> = hls?.levels || [];
+  if (!levels.length) return '';
+
+  // Sort level indices from lowest to highest quality
+  const ranked = levels
+    .map((lv, idx) => ({
+      idx,
+      height: lv.height || 0,
+      bitrate: lv.bitrate || 0,
+    }))
+    .sort((a, b) => a.height - b.height || a.bitrate - b.bitrate);
+
+  if (pref === 'best') {
+    const highest = ranked[ranked.length - 1];
+    hls.autoLevelCapping = -1;
+    // Start at best available; ABR will automatically step down if needed
+    hls.nextLevel = -1;
+    return highest.height ? `${highest.height}p` : 'Best';
+  }
+
+  const target = QUALITY_OPTIONS.find((q) => q.id === pref)?.maxHeight ?? 9999;
+  const eligible = ranked.filter((r) => (r.height > 0 ? r.height <= target : true));
+  const chosen = eligible.length ? eligible[eligible.length - 1] : ranked[0];
+  hls.autoLevelCapping = chosen.idx;
+  hls.nextLevel = chosen.idx;
+  return chosen.height ? `${chosen.height}p` : pref;
+}
 
 function formatError(err: unknown): string {
   if (!err) return 'Unknown playback error';
@@ -82,15 +113,19 @@ export default function Player({
   totalChannels,
   isFavorite,
   isFullScreen,
+  quality,
   onToggleFullScreen,
   onZap,
   onToggleFavorite,
+  onCycleQuality,
 }: Props) {
   const videoRef = useRef<VideoPlayer | null>(null);
   const hlsRef = useRef<any>(null);
   const surfaceRef = useRef<string | null>(null);
   const unmountedRef = useRef(false);
   const playTokenRef = useRef(0);
+  const qualityRef = useRef<QualityPref>(quality);
+  qualityRef.current = quality;
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bufferTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -98,6 +133,7 @@ export default function Player({
   const [isBuffering, setIsBuffering] = useState(false);
   const [errorDetail, setErrorDetail] = useState<string>('');
   const [fallbackNote, setFallbackNote] = useState<string>('');
+  const [resolvedQuality, setResolvedQuality] = useState<string>('');
   const [modeIndex, setModeIndex] = useState<number>(0);
   const [playbackMode, setPlaybackMode] = useState<string>(MODE_LABELS[0]);
   const [hudVisible, setHudVisible] = useState(true);
@@ -186,8 +222,9 @@ export default function Player({
         maxMaxBufferLength: 40,
         liveSyncDurationCount: 3,
         liveMaxLatencyDurationCount: 8,
+        // Start at best available quality, then ABR steps down smoothly if needed
         startLevel: -1,
-        abrEwmaDefaultEstimate: 5_000_000,
+        abrEwmaDefaultEstimate: 12_000_000,
         capLevelToPlayerSize: false,
         manifestLoadingMaxRetry: 3,
         levelLoadingMaxRetry: 3,
@@ -210,8 +247,20 @@ export default function Player({
       if (Events?.MANIFEST_PARSED) {
         hls.on(Events.MANIFEST_PARSED, () => {
           if (!unmountedRef.current) {
+            const label = applyHlsQuality(hls, qualityRef.current);
+            if (label) setResolvedQuality(label);
             video.play();
             setStatus('playing');
+          }
+        });
+      }
+
+      if (Events?.LEVEL_SWITCHED) {
+        hls.on(Events.LEVEL_SWITCHED, (_event: any, data: any) => {
+          if (unmountedRef.current) return;
+          const lv = hls.levels?.[data?.level];
+          if (lv?.height) {
+            setResolvedQuality(`${lv.height}p`);
           }
         });
       }
@@ -391,6 +440,16 @@ export default function Player({
       bumpHud();
     }
   }, [isFullScreen, bumpHud]);
+
+  // Apply Stream Quality preference immediately (switches to Hls.js when user locks a specific cap)
+  useEffect(() => {
+    if (hlsRef.current) {
+      const label = applyHlsQuality(hlsRef.current, quality);
+      if (label) setResolvedQuality(label);
+    } else if (quality !== 'best' && modeIndex === 0 && surfaceRef.current) {
+      setModeIndex(1);
+    }
+  }, [quality, modeIndex]);
 
   useEffect(() => {
     if (!showStats) return;
@@ -581,6 +640,13 @@ export default function Player({
                 <View style={styles.modeTag}>
                   <Text style={styles.modeTagText}>{playbackMode}</Text>
                 </View>
+                <View style={styles.modeTag}>
+                  <Text style={styles.modeTagText}>
+                    {resolvedQuality
+                      ? `${QUALITY_OPTIONS.find((q) => q.id === quality)?.shortLabel ?? 'Best'} · ${resolvedQuality}`
+                      : QUALITY_OPTIONS.find((q) => q.id === quality)?.label ?? 'Best (Auto)'}
+                  </Text>
+                </View>
               </View>
               <Text style={styles.channelTitle} numberOfLines={1}>
                 {channel.name}
@@ -619,6 +685,13 @@ export default function Player({
                   onToggleFavorite();
                 }}
               />
+              <HudButton
+                label={`Quality: ${QUALITY_OPTIONS.find((q) => q.id === quality)?.shortLabel ?? 'Best'}`}
+                onPress={() => {
+                  bumpHud();
+                  onCycleQuality();
+                }}
+              />
               <HudButton label={`Mode: ${playbackMode}`} onPress={cycleMode} />
               <HudButton
                 label={showStats ? 'Stats: ON' : 'Stats'}
@@ -629,7 +702,7 @@ export default function Player({
               />
             </TVFocusGuideView>
             <Text style={styles.remoteHint}>
-              Back: Channel Guide · Play/Pause: Toggle · CH+/−: Zap · OK: Controls
+              ☰: Channels · Back: Guide · Play/Pause: Toggle · CH+/−: Zap · OK: Controls
             </Text>
           </View>
         )}
@@ -669,6 +742,11 @@ export default function Player({
               label={isFavorite ? '★' : '☆'}
               compact
               onPress={onToggleFavorite}
+            />
+            <HudButton
+              label={QUALITY_OPTIONS.find((q) => q.id === quality)?.shortLabel ?? 'Best'}
+              compact
+              onPress={onCycleQuality}
             />
             <HudButton
               label="Mode"
