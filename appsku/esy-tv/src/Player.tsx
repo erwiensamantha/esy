@@ -10,7 +10,6 @@ import {
   View,
 } from 'react-native';
 import {
-  BackHandler,
   HWEvent,
   TVFocusGuideView,
   useTVEventHandler,
@@ -91,6 +90,7 @@ export default function Player({
   const hlsRef = useRef<any>(null);
   const surfaceRef = useRef<string | null>(null);
   const unmountedRef = useRef(false);
+  const playTokenRef = useRef(0);
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bufferTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -140,6 +140,16 @@ export default function Player({
     const video = videoRef.current;
     videoRef.current = null;
     if (video) {
+      try {
+        video.pause?.();
+      } catch {
+        // ignore
+      }
+      try {
+        video.src = '';
+      } catch {
+        // ignore
+      }
       try {
         if (surfaceRef.current) {
           video.clearSurfaceHandle?.(surfaceRef.current);
@@ -235,9 +245,12 @@ export default function Player({
   );
 
   const startPlayback = useCallback(
-    async (surfaceHandle: string, startMode = 0) => {
+    async (surfaceHandle: string, startMode = 0, targetUrl?: string) => {
+      const urlToPlay = targetUrl || channel.url;
       surfaceRef.current = surfaceHandle;
       if (unmountedRef.current) return;
+
+      const token = ++playTokenRef.current;
 
       setStatus('loading');
       setIsBuffering(false);
@@ -248,7 +261,7 @@ export default function Player({
       bumpHud();
 
       await teardownPlayer();
-      if (unmountedRef.current) return;
+      if (unmountedRef.current || token !== playTokenRef.current) return;
 
       try {
         const video = new VideoPlayer();
@@ -256,8 +269,11 @@ export default function Player({
         (globalThis as any).gmedia = video;
 
         await video.initialize();
-        if (unmountedRef.current) {
-          await video.deinitialize?.();
+        if (unmountedRef.current || token !== playTokenRef.current) {
+          try { video.pause?.(); } catch {}
+          try { video.src = ''; } catch {}
+          try { await video.deinitialize?.(); } catch {}
+          if (videoRef.current === video) videoRef.current = null;
           return;
         }
 
@@ -265,26 +281,28 @@ export default function Player({
         video.autoplay = true;
 
         video.addEventListener?.('playing', () => {
-          if (unmountedRef.current) return;
+          if (unmountedRef.current || token !== playTokenRef.current) return;
           clearBufferTimer();
           setIsBuffering(false);
           setStatus('playing');
         });
         video.addEventListener?.('waiting', () => {
-          if (unmountedRef.current) return;
+          if (unmountedRef.current || token !== playTokenRef.current) return;
           clearBufferTimer();
           bufferTimerRef.current = setTimeout(() => {
-            if (!unmountedRef.current) setIsBuffering(true);
+            if (!unmountedRef.current && token === playTokenRef.current) {
+              setIsBuffering(true);
+            }
           }, BUFFER_DEBOUNCE_MS);
         });
         video.addEventListener?.('pause', () => {
-          if (unmountedRef.current) return;
+          if (unmountedRef.current || token !== playTokenRef.current) return;
           clearBufferTimer();
           setIsBuffering(false);
           setStatus('paused');
         });
         video.addEventListener?.('error', () => {
-          if (unmountedRef.current) return;
+          if (unmountedRef.current || token !== playTokenRef.current) return;
           clearBufferTimer();
           setIsBuffering(false);
           setErrorDetail('Video decoder or network error');
@@ -293,9 +311,9 @@ export default function Player({
         });
 
         // Mode 0 (DEFAULT): Direct W3C Media URL playback (native Vega OS GStreamer HLS)
-        if (startMode === 0 && !unmountedRef.current) {
+        if (startMode === 0 && !unmountedRef.current && token === playTokenRef.current) {
           setPlaybackMode(MODE_LABELS[0]);
-          video.src = channel.url;
+          video.src = urlToPlay;
           video.load();
           video.play();
           setStatus('playing');
@@ -303,11 +321,11 @@ export default function Player({
         }
 
         // Mode 1: Amazon Vega Hls.js 1.5.11 (transmuxes MPEG-TS -> fMP4)
-        if (!unmountedRef.current) {
+        if (!unmountedRef.current && token === playTokenRef.current) {
           setPlaybackMode(MODE_LABELS[1]);
           try {
-            startHlsJs(video, channel.url, (fatalData) => {
-              if (!unmountedRef.current && surfaceRef.current) {
+            startHlsJs(video, urlToPlay, (fatalData) => {
+              if (!unmountedRef.current && token === playTokenRef.current && surfaceRef.current) {
                 setFallbackNote(`Hls.js fallback: ${formatError(fatalData)}`);
                 setModeIndex(0);
               }
@@ -318,14 +336,14 @@ export default function Player({
             console.warn('[ESY TV] Hls.js init failed, falling back to Direct URL:', hlsErr);
             setFallbackNote(`Hls.js init: ${reason}`);
             setPlaybackMode(MODE_LABELS[0]);
-            video.src = channel.url;
+            video.src = urlToPlay;
             video.load();
             video.play();
             setStatus('playing');
           }
         }
       } catch (err) {
-        if (!unmountedRef.current) {
+        if (!unmountedRef.current && token === playTokenRef.current) {
           clearBufferTimer();
           setIsBuffering(false);
           setErrorDetail(formatError(err));
@@ -337,28 +355,35 @@ export default function Player({
     [bumpHud, channel.url, clearBufferTimer, startHlsJs, teardownPlayer],
   );
 
+  const startPlaybackRef = useRef(startPlayback);
+  startPlaybackRef.current = startPlayback;
+
   useEffect(() => {
     unmountedRef.current = false;
     bumpHud();
     return () => {
       unmountedRef.current = true;
+      playTokenRef.current += 1;
       if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
       clearBufferTimer();
       teardownPlayer();
     };
   }, [bumpHud, clearBufferTimer, teardownPlayer]);
 
-  // Re-tune smoothly when channel, retryCount, or modeIndex changes on the existing surface
+  // Re-tune cleanly whenever channel changes (always starts at mode 0)
+  const prevUrlRef = useRef(channel.url);
   useEffect(() => {
-    if (surfaceRef.current) {
-      startPlayback(surfaceRef.current, modeIndex);
+    if (prevUrlRef.current !== channel.url) {
+      prevUrlRef.current = channel.url;
+      if (modeIndex !== 0) {
+        setModeIndex(0);
+        return; // next render with modeIndex=0 will call startPlayback once
+      }
     }
-  }, [channel.url, retryCount, modeIndex, startPlayback]);
-
-  // Reset modeIndex to 0 when switching to a new channel
-  useEffect(() => {
-    setModeIndex(0);
-  }, [channel.url]);
+    if (surfaceRef.current) {
+      startPlaybackRef.current(surfaceRef.current, modeIndex, channel.url);
+    }
+  }, [channel.url, retryCount, modeIndex]);
 
   // Show HUD briefly whenever toggling into Full-Screen mode
   useEffect(() => {
@@ -366,16 +391,6 @@ export default function Player({
       bumpHud();
     }
   }, [isFullScreen, bumpHud]);
-
-  // Back in Full-Screen returns seamlessly to Split-Screen (keeps video playing!)
-  useEffect(() => {
-    if (!isFullScreen) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onToggleFullScreen();
-      return true;
-    });
-    return () => sub.remove();
-  }, [isFullScreen, onToggleFullScreen]);
 
   useEffect(() => {
     if (!showStats) return;
@@ -442,7 +457,7 @@ export default function Player({
     setModeIndex((m) => (m + 1) % MODE_LABELS.length);
   }, [bumpHud]);
 
-  // Remote hardware keys
+  // Remote hardware keys (Play/Pause, CH+/−, and Full-Screen HUD wake; Back & Menu handled in App.tsx)
   useTVEventHandler((evt: HWEvent) => {
     if (evt.eventKeyAction === 1) return;
 
@@ -464,15 +479,11 @@ export default function Player({
     if (!isFullScreen) return;
 
     switch (evt.eventType) {
-      case 'back':
-        onToggleFullScreen();
-        break;
       case 'up':
       case 'down':
       case 'left':
       case 'right':
       case 'select':
-      case 'menu':
       case 'info':
         bumpHud();
         break;
@@ -481,15 +492,14 @@ export default function Player({
     }
   });
 
-  const handleSurfaceCreated = useCallback(
-    (handle: string) => {
-      startPlayback(handle, 0);
-    },
-    [startPlayback],
-  );
+  // Stable callbacks so VideoSurface NEVER re-mounts on channel switch!
+  const handleSurfaceCreated = useCallback((handle: string) => {
+    startPlaybackRef.current(handle, 0);
+  }, []);
 
   const handleSurfaceDestroyed = useCallback((handle: string) => {
     try {
+      videoRef.current?.pause?.();
       videoRef.current?.clearSurfaceHandle?.(handle);
     } catch {
       // ignore

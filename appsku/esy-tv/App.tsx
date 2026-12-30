@@ -16,7 +16,9 @@ import {
 } from 'react-native';
 import {
   BackHandler,
+  HWEvent,
   TVFocusGuideView,
+  useTVEventHandler,
 } from '@amazon-devices/react-native-kepler';
 import {
   APP,
@@ -82,6 +84,8 @@ export default function App() {
   const [activeChannel, setActiveChannel] = useState<Channel | null>(null);
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [drawerFocusTick, setDrawerFocusTick] = useState(0);
 
   const [favorites, setFavorites] = useState<string[]>([]);
   const [recents, setRecents] = useState<string[]>([]);
@@ -250,11 +254,13 @@ export default function App() {
     );
   }, [channels, selectedCategory, favorites, recents]);
 
-  // Back button hierarchy: Close Dropdown -> Close Settings -> Exit App
-  // (FullScreen Back is handled inside Player.tsx to return seamlessly to Split-Screen)
+  // Unified Back button hierarchy — NEVER closes app without confirmation!
   useEffect(() => {
-    if (isFullScreen) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (showExitConfirm) {
+        setShowExitConfirm(false);
+        return true;
+      }
       if (dropdownOpen) {
         setDropdownOpen(false);
         return true;
@@ -263,10 +269,28 @@ export default function App() {
         setShowSettings(false);
         return true;
       }
-      return false;
+      if (isFullScreen) {
+        setIsFullScreen(false);
+        setDrawerFocusTick((t) => t + 1);
+        return true;
+      }
+      setShowExitConfirm(true);
+      return true;
     });
     return () => sub.remove();
-  }, [dropdownOpen, showSettings, isFullScreen]);
+  }, [showExitConfirm, dropdownOpen, showSettings, isFullScreen]);
+
+  // Fire TV Remote Options (☰ / menu) button activates channel selection drawer
+  useTVEventHandler((evt: HWEvent) => {
+    if (evt.eventKeyAction === 1) return;
+    if (evt.eventType === 'menu') {
+      setShowExitConfirm(false);
+      setShowSettings(false);
+      setDropdownOpen(false);
+      setIsFullScreen(false);
+      setDrawerFocusTick((t) => t + 1);
+    }
+  });
 
   const toggleFavorite = useCallback(
     (id: string) => {
@@ -612,7 +636,10 @@ export default function App() {
           RIGHT DRAWER — Brand Bar + Category Dropdown + Sleek Channel List
           ================================================================ */}
       {!isFullScreen && (
-        <TVFocusGuideView autoFocus={!showSettings} style={styles.rightDrawer}>
+        <TVFocusGuideView
+          key={`drawer-${drawerFocusTick}`}
+          autoFocus={!showSettings && !showExitConfirm}
+          style={styles.rightDrawer}>
           {/* Compact Top Brand Header */}
           <View style={styles.drawerHeader}>
             <View style={styles.brandCluster}>
@@ -705,10 +732,37 @@ export default function App() {
           {/* Subtle Remote Hint Footer */}
           <View style={styles.drawerFooter}>
             <Text style={styles.drawerFooterText} numberOfLines={1}>
-              OK Play · OK×2 Fullscreen · ◀ Controls
+              ☰ Channels · OK Play · Back
             </Text>
           </View>
         </TVFocusGuideView>
+      )}
+
+      {/* Exit Confirmation Modal (prevents accidental Back close) */}
+      {showExitConfirm && (
+        <View style={styles.modalBackdrop}>
+          <TVFocusGuideView autoFocus style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Exit {APP.name}?</Text>
+            <Text style={styles.modalSub}>
+              Are you sure you want to close {APP.name}?
+            </Text>
+            <View style={styles.modalActions}>
+              <ActionButton
+                label="Keep Watching"
+                accent
+                preferredFocus
+                onPress={() => setShowExitConfirm(false)}
+              />
+              <ActionButton
+                label="Exit App"
+                onPress={() => {
+                  setShowExitConfirm(false);
+                  BackHandler.exitApp();
+                }}
+              />
+            </View>
+          </TVFocusGuideView>
+        </View>
       )}
     </View>
   );
@@ -1071,33 +1125,34 @@ const styles = StyleSheet.create({
     maxWidth: 520,
   },
 
-  // RIGHT CHANNEL & CATEGORY DRAWER (20% width, scaled cleanly)
+  // RIGHT CHANNEL & CATEGORY DRAWER (True slim 20% width)
   rightDrawer: {
     flex: 2,
-    minWidth: 260,
+    width: '20%',
+    maxWidth: 215,
     backgroundColor: APP.drawerBg,
     borderLeftWidth: 1,
     borderLeftColor: APP.borderSubtle,
-    paddingTop: 14,
-    paddingBottom: 10,
-    paddingHorizontal: 10,
+    paddingTop: 10,
+    paddingBottom: 8,
+    paddingHorizontal: 7,
   },
   drawerHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 10,
+    marginBottom: 8,
     paddingHorizontal: 2,
   },
   brandCluster: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   brandMark: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
+    width: 20,
+    height: 20,
+    borderRadius: 6,
     backgroundColor: APP.themeSoft,
     borderWidth: 1.5,
     borderColor: APP.themeColor,
@@ -1105,26 +1160,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   brandMarkDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     backgroundColor: APP.themeColor,
   },
   brandTitle: {
     color: APP.text,
-    fontSize: 17,
+    fontSize: 14,
     fontWeight: '900',
-    letterSpacing: 1,
+    letterSpacing: 0.8,
   },
   brandMeta: {
     color: APP.textMuted,
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '600',
   },
   iconPill: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
+    width: 28,
+    height: 28,
+    borderRadius: 7,
     backgroundColor: APP.surface,
     borderWidth: 2,
     borderColor: APP.borderSubtle,
@@ -1142,7 +1197,7 @@ const styles = StyleSheet.create({
   },
   iconPillText: {
     color: APP.text,
-    fontSize: 16,
+    fontSize: 13,
     fontWeight: '700',
   },
   iconPillTextActive: {
@@ -1152,9 +1207,9 @@ const styles = StyleSheet.create({
     color: '#090B10',
   },
 
-  // CATEGORY DROPDOWN (scaled for 20% drawer)
+  // CATEGORY DROPDOWN (compact for 20% drawer)
   dropdownSection: {
-    marginBottom: 8,
+    marginBottom: 6,
     zIndex: 10,
   },
   dropdownTrigger: {
@@ -1163,10 +1218,10 @@ const styles = StyleSheet.create({
     backgroundColor: APP.surface,
     borderWidth: 2,
     borderColor: APP.borderStrong,
-    borderRadius: 10,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    gap: 6,
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 7,
+    gap: 5,
   },
   dropdownTriggerOpen: {
     borderColor: APP.themeColor,
@@ -1177,12 +1232,12 @@ const styles = StyleSheet.create({
     backgroundColor: APP.themeColor,
   },
   dropdownIcon: {
-    fontSize: 14,
+    fontSize: 12,
   },
   dropdownLabel: {
     flex: 1,
     color: APP.text,
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '700',
   },
   dropdownLabelFocused: {
@@ -1192,7 +1247,7 @@ const styles = StyleSheet.create({
   dropdownCountPill: {
     backgroundColor: APP.background,
     borderRadius: 999,
-    paddingHorizontal: 7,
+    paddingHorizontal: 5,
     paddingVertical: 1,
   },
   dropdownCountPillFocused: {
@@ -1200,7 +1255,7 @@ const styles = StyleSheet.create({
   },
   dropdownCountText: {
     color: APP.textSecondary,
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
   },
   dropdownCountTextFocused: {
@@ -1208,36 +1263,36 @@ const styles = StyleSheet.create({
   },
   dropdownChevron: {
     color: APP.themeColor,
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '800',
   },
   dropdownChevronFocused: {
     color: '#090B10',
   },
   dropdownMenu: {
-    marginTop: 6,
+    marginTop: 5,
     backgroundColor: APP.surfaceElevated,
     borderWidth: 1.5,
     borderColor: APP.borderStrong,
-    borderRadius: 10,
-    maxHeight: 420,
-    padding: 6,
+    borderRadius: 8,
+    maxHeight: 380,
+    padding: 4,
   },
   dropdownScroll: {
     flexGrow: 0,
   },
   dropdownList: {
-    gap: 4,
+    gap: 3,
   },
   dropdownOption: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 8,
+    borderRadius: 6,
     borderWidth: 2,
     borderColor: 'transparent',
-    paddingVertical: 8,
-    paddingHorizontal: 8,
-    gap: 7,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+    gap: 5,
   },
   dropdownOptionSelected: {
     backgroundColor: APP.themeSoft,
@@ -1247,12 +1302,12 @@ const styles = StyleSheet.create({
     borderColor: '#FFFFFF',
   },
   dropdownOptIcon: {
-    fontSize: 14,
+    fontSize: 12,
   },
   dropdownOptLabel: {
     flex: 1,
     color: APP.textSecondary,
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '600',
   },
   dropdownOptLabelSelected: {
@@ -1265,7 +1320,7 @@ const styles = StyleSheet.create({
   },
   dropdownOptCount: {
     color: APP.textMuted,
-    fontSize: 12,
+    fontSize: 10,
     fontWeight: '600',
   },
   dropdownOptCountFocused: {
@@ -1273,18 +1328,18 @@ const styles = StyleSheet.create({
   },
   dropdownCheck: {
     color: APP.themeColor,
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: '900',
   },
 
-  // COMPACT CHANNEL LIST (scaled for 20% drawer)
+  // COMPACT CHANNEL LIST (true slim 20% drawer)
   listContainer: {
     flex: 1,
   },
   channelListContent: {
-    gap: 5,
+    gap: 4,
     paddingTop: 2,
-    paddingBottom: 12,
+    paddingBottom: 10,
   },
   chRow: {
     flexDirection: 'row',
@@ -1292,10 +1347,10 @@ const styles = StyleSheet.create({
     backgroundColor: APP.surface,
     borderWidth: 2,
     borderColor: 'transparent',
-    borderRadius: 10,
-    paddingVertical: 6,
-    paddingHorizontal: 7,
-    gap: 7,
+    borderRadius: 8,
+    paddingVertical: 5,
+    paddingHorizontal: 5,
+    gap: 5,
   },
   chRowPlaying: {
     backgroundColor: 'rgba(245, 183, 49, 0.11)',
@@ -1304,12 +1359,11 @@ const styles = StyleSheet.create({
   chRowFocused: {
     backgroundColor: APP.themeColor,
     borderColor: '#FFFFFF',
-    transform: [{ scale: 1.02 }],
   },
   chNum: {
-    width: 20,
+    width: 16,
     color: APP.textMuted,
-    fontSize: 11,
+    fontSize: 9,
     fontWeight: '700',
     textAlign: 'center',
   },
@@ -1321,15 +1375,15 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 
-  // SMALLER, SLEEK 30x30 TV ICON BADGE
+  // SMALLER, SLEEK 24x24 TV ICON BADGE
   tvIconBox: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
+    width: 24,
+    height: 24,
+    borderRadius: 6,
     backgroundColor: '#0C101A',
     borderWidth: 1,
     borderColor: APP.borderSubtle,
-    padding: 3,
+    padding: 2,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -1348,14 +1402,14 @@ const styles = StyleSheet.create({
   tvIconFallback: {
     width: '100%',
     height: '100%',
-    borderRadius: 5,
+    borderRadius: 4,
     backgroundColor: '#192234',
     alignItems: 'center',
     justifyContent: 'center',
   },
   tvIconInitials: {
     color: APP.themeColor,
-    fontSize: 11,
+    fontSize: 9,
     fontWeight: '800',
   },
   chTextCol: {
@@ -1364,7 +1418,7 @@ const styles = StyleSheet.create({
   },
   chName: {
     color: APP.text,
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '700',
   },
   chNamePlaying: {
@@ -1376,7 +1430,7 @@ const styles = StyleSheet.create({
   },
   chSub: {
     color: APP.textMuted,
-    fontSize: 11,
+    fontSize: 9,
     fontWeight: '500',
   },
   chSubFocused: {
@@ -1386,20 +1440,20 @@ const styles = StyleSheet.create({
   chRightCol: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
   },
   chFavStar: {
     color: APP.themeColor,
-    fontSize: 12,
+    fontSize: 10,
     fontWeight: '800',
   },
   chFavStarFocused: {
     color: '#090B10',
   },
   nowBadge: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+    width: 15,
+    height: 15,
+    borderRadius: 8,
     backgroundColor: APP.themeColor,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1409,7 +1463,7 @@ const styles = StyleSheet.create({
   },
   nowBadgeText: {
     color: '#090B10',
-    fontSize: 9,
+    fontSize: 8,
     fontWeight: '900',
   },
   nowBadgeTextFocused: {
@@ -1419,29 +1473,67 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 16,
-    gap: 6,
+    padding: 12,
+    gap: 4,
   },
   drawerEmptyTitle: {
     color: APP.text,
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '700',
   },
   drawerEmptyText: {
     color: APP.textMuted,
-    fontSize: 13,
+    fontSize: 11,
     textAlign: 'center',
   },
   drawerFooter: {
-    paddingTop: 8,
+    paddingTop: 6,
     borderTopWidth: 1,
     borderTopColor: APP.borderSubtle,
     alignItems: 'center',
   },
   drawerFooterText: {
     color: APP.textMuted,
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '600',
+  },
+
+  // EXIT CONFIRMATION MODAL
+  modalBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 100,
+    backgroundColor: 'rgba(5, 7, 11, 0.82)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCard: {
+    width: 480,
+    backgroundColor: APP.drawerBg,
+    borderWidth: 2,
+    borderColor: APP.themeColor,
+    borderRadius: 18,
+    padding: 28,
+    alignItems: 'center',
+    gap: 12,
+  },
+  modalTitle: {
+    color: APP.text,
+    fontSize: 26,
+    fontWeight: '800',
+  },
+  modalSub: {
+    color: APP.textMuted,
+    fontSize: 17,
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 14,
   },
 
   // SETTINGS PANEL (Inside Left Stage)

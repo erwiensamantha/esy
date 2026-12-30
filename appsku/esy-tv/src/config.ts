@@ -1,7 +1,7 @@
 // src/config.ts — ESY TV v2.0.0 configuration, default playlists, & Midnight Cinema TV palette.
 export const APP = {
   name: 'ESY TV',
-  version: '2.0.1',
+  version: '2.0.2',
   tagline: 'Live TV · News · Sports',
   themeColor: '#F5B731',
   themeSoft: 'rgba(245, 183, 49, 0.14)',
