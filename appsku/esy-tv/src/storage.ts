@@ -4,7 +4,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   DEFAULT_PLAYLISTS,
   DEFAULT_PLAYLIST_URL,
+  DEFAULT_SPORTS_URL,
   LEGACY_INDONESIA_URL,
+  LEGACY_NEWS_URL,
+  LEGACY_SPORTS_URL,
   type PlaylistSource,
   type QualityPref,
 } from './config';
@@ -46,19 +49,33 @@ export const saveQuality = (q: QualityPref) => write(KEYS.quality, q);
 export async function loadPlaylists(): Promise<PlaylistSource[]> {
   const saved = await read<PlaylistSource[] | null>(KEYS.playlists, null);
   if (saved && Array.isArray(saved) && saved.length > 0) {
-    // Seamlessly upgrade the built-in Indonesia TV entry from legacy Nexonic URL to appsku/indonesia-fta.m3u
     let migrated = false;
-    const upgraded = saved.map((p) => {
+    const upgraded: PlaylistSource[] = [];
+    for (const p of saved) {
+      // Remove legacy built-in News Only playlist
+      if (p.id === 'news' && p.url.trim() === LEGACY_NEWS_URL) {
+        migrated = true;
+        continue;
+      }
+      // Upgrade legacy Indonesia TV URL
       if (p.id === 'indonesia' && p.url.trim() === LEGACY_INDONESIA_URL) {
         migrated = true;
-        return { ...p, url: DEFAULT_PLAYLIST_URL };
+        upgraded.push({ ...p, url: DEFAULT_PLAYLIST_URL });
+        continue;
       }
-      return p;
-    });
-    if (migrated) {
-      write(KEYS.playlists, upgraded);
+      // Upgrade legacy Sports Only URL to appsku/sports-free.m3u
+      if (p.id === 'sports' && p.url.trim() === LEGACY_SPORTS_URL) {
+        migrated = true;
+        upgraded.push({ ...p, url: DEFAULT_SPORTS_URL });
+        continue;
+      }
+      upgraded.push(p);
     }
-    return upgraded;
+    const finalList = upgraded.length > 0 ? upgraded : DEFAULT_PLAYLISTS.map((p) => ({ ...p }));
+    if (migrated) {
+      write(KEYS.playlists, finalList);
+    }
+    return finalList;
   }
   // One-time migration from legacy single-URL storage while keeping built-in News & Sports playlists
   const legacyUrl = await read<string | null>(KEYS.playlistUrl, null);

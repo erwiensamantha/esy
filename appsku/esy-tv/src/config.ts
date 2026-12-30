@@ -1,8 +1,8 @@
-// src/config.ts — ESY TV v2.0.0 configuration, default playlists, & Midnight Cinema TV palette.
+// src/config.ts — ESY TV v2.2.0 configuration, default playlists, & Midnight Cinema TV palette.
 export const APP = {
   name: 'ESY TV',
-  version: '2.1.1',
-  tagline: 'Live TV · News · Sports',
+  version: '2.2.0',
+  tagline: 'Modern Live IPTV for Fire TV Vega OS',
   themeColor: '#F5B731',
   themeSoft: 'rgba(245, 183, 49, 0.14)',
   themeGlow: 'rgba(245, 183, 49, 0.24)',
@@ -42,10 +42,15 @@ export type PlaylistSource = {
 
 export const LEGACY_INDONESIA_URL =
   'https://nexonic-technologies.github.io/nexonic-iptv/playlists/countries/id.m3u';
+export const LEGACY_NEWS_URL =
+  'https://iptv-org.github.io/iptv/categories/news.m3u';
+export const LEGACY_SPORTS_URL =
+  'https://iptv-org.github.io/iptv/categories/sports.m3u';
+
 export const DEFAULT_PLAYLIST_URL =
   'https://raw.githubusercontent.com/erwiensamantha/esy/main/appsku/indonesia-fta.m3u';
-export const SOURCE_PAGE_URL =
-  'https://github.com/erwiensamantha/esy/blob/main/appsku/indonesia-fta.m3u';
+export const DEFAULT_SPORTS_URL =
+  'https://raw.githubusercontent.com/erwiensamantha/esy/main/appsku/sports-free.m3u';
 
 export const DEFAULT_PLAYLISTS: PlaylistSource[] = [
   {
@@ -55,16 +60,9 @@ export const DEFAULT_PLAYLISTS: PlaylistSource[] = [
     enabled: true,
   },
   {
-    id: 'news',
-    name: 'News Only',
-    url: 'https://iptv-org.github.io/iptv/categories/news.m3u',
-    category: 'News',
-    enabled: true,
-  },
-  {
     id: 'sports',
     name: 'Sports Only',
-    url: 'https://iptv-org.github.io/iptv/categories/sports.m3u',
+    url: DEFAULT_SPORTS_URL,
     category: 'Sports',
     enabled: true,
   },

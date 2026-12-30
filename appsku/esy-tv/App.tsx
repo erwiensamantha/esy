@@ -24,7 +24,6 @@ import {
   APP,
   DEFAULT_PLAYLISTS,
   QUALITY_OPTIONS,
-  SOURCE_PAGE_URL,
   type PlaylistSource,
   type QualityPref,
 } from './src/config';
@@ -43,6 +42,7 @@ import {
   saveRecents,
 } from './src/storage';
 
+const APP_ICON = require('./assets/image/vega-icon.png');
 const AUTO_FULLSCREEN_MS = 15_000;
 
 type CategoryOption = {
@@ -518,7 +518,7 @@ export default function App() {
                   onPress={() => refreshAll(playlists, true)}
                 />
                 <ActionButton
-                  label="Reset Defaults (ID + News + Sports)"
+                  label="Reset Defaults (ID + Sports)"
                   onPress={handleResetDefaults}
                 />
               </View>
@@ -647,14 +647,43 @@ export default function App() {
               </View>
 
               <View style={styles.aboutCard}>
-                <Text style={styles.aboutTitle}>
-                  {APP.name} v{APP.version} · Cinema Edition
-                </Text>
+                <View style={styles.aboutHeaderRow}>
+                  <Image
+                    source={APP_ICON}
+                    style={styles.aboutIconImg}
+                    resizeMode="cover"
+                  />
+                  <View style={styles.aboutHeaderText}>
+                    <Text style={styles.aboutTitle}>
+                      {APP.name} v{APP.version}
+                    </Text>
+                    <Text style={styles.aboutTagline}>
+                      Modern Live IPTV Client for Amazon Fire TV Vega OS
+                    </Text>
+                  </View>
+                </View>
                 <Text style={styles.aboutText}>
-                  Built-in sources: Indonesia TV ({SOURCE_PAGE_URL}), News Only,
-                  and Sports Only. Auto Full-Screen activates after 15s idle.
-                  Press Options (☰) anytime to open the channel list.
+                  Designed for a sleek 10-foot living-room experience on Fire TV
+                  Vega OS with effortless remote control navigation and smooth,
+                  high-definition live streaming.
                 </Text>
+                <View style={styles.featureList}>
+                  <Text style={styles.featureItem}>
+                    • Split-Screen Cinema View (80% live stage + slim 20% channel guide)
+                  </Text>
+                  <Text style={styles.featureItem}>
+                    • Zero-Rebuffer Full Screen with 15-second Auto Full-Screen mode
+                  </Text>
+                  <Text style={styles.featureItem}>
+                    • Multi-Playlist M3U Manager with custom categories &amp; toggles
+                  </Text>
+                  <Text style={styles.featureItem}>
+                    • Adaptive Stream Quality (Best Auto default + automatic lower fallback)
+                  </Text>
+                  <Text style={styles.featureItem}>
+                    • Favorites, Recently Watched, Live Stats, &amp; Fire TV Remote shortcuts (☰ Channels · CH+/− Zap · Back Confirm)
+                  </Text>
+                </View>
               </View>
             </ScrollView>
           </TVFocusGuideView>
@@ -701,9 +730,11 @@ export default function App() {
           {/* Compact Top Brand Header */}
           <View style={styles.drawerHeader}>
             <View style={styles.brandCluster}>
-              <View style={styles.brandMark}>
-                <View style={styles.brandMarkDot} />
-              </View>
+              <Image
+                source={APP_ICON}
+                style={styles.brandIconImg}
+                resizeMode="cover"
+              />
               <View>
                 <Text style={styles.brandTitle}>{APP.name}</Text>
                 <Text style={styles.brandMeta}>
@@ -1837,17 +1868,54 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: APP.borderSubtle,
     borderRadius: 14,
-    padding: 16,
-    gap: 6,
+    padding: 18,
+    gap: 10,
+  },
+  aboutHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  aboutIconImg: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: APP.themeColor,
+  },
+  aboutHeaderText: {
+    flex: 1,
+    gap: 2,
   },
   aboutTitle: {
     color: APP.themeColor,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '800',
+  },
+  aboutTagline: {
+    color: APP.text,
+    fontSize: 15,
+    fontWeight: '600',
   },
   aboutText: {
     color: APP.textMuted,
     fontSize: 15,
     lineHeight: 22,
+  },
+  featureList: {
+    gap: 5,
+    paddingTop: 2,
+  },
+  featureItem: {
+    color: APP.textSecondary,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  brandIconImg: {
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: APP.themeColor,
   },
 });

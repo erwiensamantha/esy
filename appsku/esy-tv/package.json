@@ -1,12 +1,12 @@
 {
   "name": "esy-tv",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "private": true,
-  "description": "ESY TV — a Fire TV app for Vega OS, created with Vega OS App Creator.",
+  "description": "ESY TV — Modern Live IPTV Client for Amazon Fire TV Vega OS.",
   "scripts": {
-    "build:app": "npx react-native build-vega --build-type Release --build-version 2.1.1 --build-number 13",
-    "build:release": "npx react-native build-vega --build-type Release --build-version 2.1.1 --build-number 13",
-    "build:debug": "npx react-native build-vega --build-type Debug --build-version 2.1.1 --build-number 13",
+    "build:app": "npx react-native build-vega --build-type Release --build-version 2.2.0 --build-number 14",
+    "build:release": "npx react-native build-vega --build-type Release --build-version 2.2.0 --build-number 14",
+    "build:debug": "npx react-native build-vega --build-type Debug --build-version 2.2.0 --build-number 14",
     "start": "npx react-native start"
   },
   "dependencies": {
